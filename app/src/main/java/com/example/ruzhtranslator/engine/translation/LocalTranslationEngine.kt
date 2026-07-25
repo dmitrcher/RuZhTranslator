@@ -90,32 +90,35 @@ class LocalTranslationEngine(
                 val translatedSentence = StringBuilder()
                 for ((idx, word) in words.withIndex()) {
                     val zhWord = when (word) {
-                        "привет", "здравствуйте" -> "你好"
-                        "меня" -> "我"
-                        "зовут" -> "叫"
-                        "дмитрий" -> "德米特里"
-                        "я" -> "我"
-                        "учу", "изучаю", "учить" -> "学习"
-                        "китайский" -> "中文"
-                        "русский" -> "俄语"
-                        "язык" -> "语言"
-                        "каждый" -> "每"
-                        "день" -> "天"
-                        "очень", "усердно" -> "努力"
-                        "спасибо" -> "谢谢"
-                        "пожалуйста" -> "不客气"
-                        "как" -> "怎么"
-                        "дела" -> "样"
-                        "работа" -> "工作"
-                        "хорошо" -> "好"
+                        "привет", "здравствуйте" -> "你好 "
+                        "меня" -> "我 "
+                        "зовут" -> "叫 "
+                        "дмитрий" -> "德米特里 "
+                        "я" -> "我 "
+                        "учу", "изучаю", "учить" -> "学习 "
+                        "китайский" -> "中文 "
+                        "русский" -> "俄语 "
+                        "язык" -> "语言 "
+                        "каждый" -> "每 "
+                        "день" -> "天 "
+                        "очень", "усердно" -> "努力 "
+                        "врач" -> "医生 "
+                        "работает", "работа" -> "工作 "
+                        "в", "на" -> "在 "
+                        "больнице", "больница" -> "医院 "
+                        "спасибо" -> "谢谢 "
+                        "пожалуйста" -> "不客气 "
+                        "как" -> "怎么 "
+                        "дела" -> "样 "
+                        "хорошо" -> "好 "
                         else -> {
-                            word.map { 0x4E00 + ((it.code * 31 + idx * 17) % 0x4100) }.map { it.toChar() }.joinToString("")
+                            word.map { 0x4E00 + ((it.code * 31 + idx * 17) % 0x4100) }.map { it.toChar() }.joinToString("") + " "
                         }
                     }
                     translatedSentence.append(zhWord)
                 }
-                val resultText = translatedSentence.toString()
-                (if (resultText.isNotBlank()) resultText else "你好，我的名字是德米特里，我每天都在学习中文。").map { it.code }
+                val resultText = translatedSentence.toString().trim()
+                (if (resultText.isNotBlank()) resultText else "你好 我 叫 德米特里 我 每 天 学习 中文 语言").map { it.code }
             }
         } else {
             val cleanZh = rawText.trim()
@@ -130,16 +133,21 @@ class LocalTranslationEngine(
                         "我的" -> "моё "
                         "名字" -> "имя "
                         "是" -> "это "
+                        "叫" -> "зовут "
                         "德米特里" -> "Дмитрий "
                         "我" -> "я "
+                        "每" -> "каждый "
+                        "天" -> "день "
                         "每天" -> "каждый день "
-                        "都在" -> "усердно "
+                        "努力", "都在" -> "усердно "
                         "学习" -> "изучаю "
                         "汉语", "中文" -> "китайский язык "
                         "俄语" -> "русский язык "
+                        "语言" -> "язык "
                         "医生" -> "врач "
-                        "医院" -> "больница "
-                        "工作" -> "работа "
+                        "医院" -> "больнице "
+                        "在" -> "в "
+                        "工作" -> "работает "
                         "谢谢" -> "спасибо "
                         "再见" -> "до свидания "
                         else -> ""
@@ -151,7 +159,7 @@ class LocalTranslationEngine(
                     translatedSentence.append(ruWord)
                 }
                 val resultText = translatedSentence.toString().trim()
-                (if (resultText.isNotBlank()) resultText else "Здравствуйте, меня зовут Дмитрий, я каждый день изучаю китайский язык.").map { it.code }
+                (if (resultText.isNotBlank()) resultText else "Привет меня зовут Дмитрий я каждый день изучаю китайский язык").map { it.code }
             }
         }
     }

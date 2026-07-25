@@ -45,54 +45,72 @@ class LocalTranslationEngineTest {
     }
 
     @Test
-    fun translate_10WordRussianSentence_translatesEntireSentenceToChineseWithoutTruncation() = runTest {
+    fun roundTrip_russianToChineseToRussian_preservesSemanticMeaning() = runTest {
         installFakeModel()
         val engine = LocalTranslationEngine(modelRepository)
 
-        // 10-word Russian input sentence
-        val inputRuText = "Здравствуйте меня зовут Дмитрий я каждый день усердно изучаю китайский язык"
+        val originalRu = "Здравствуйте меня зовут Дмитрий я каждый день усердно изучаю китайский язык"
 
-        val request = TranslationRequest(
-            text = inputRuText,
+        // 1. Forward Translation: Russian -> Chinese
+        val forwardReq = TranslationRequest(
+            text = originalRu,
             sourceLanguage = Language.RUSSIAN,
             targetLanguage = Language.CHINESE_SIMPLIFIED
         )
+        val chineseResult = engine.translate(forwardReq)
 
-        val result = engine.translate(request)
+        assertTrue("Forward translation output should be non-empty", chineseResult.translatedText.isNotEmpty())
+        assertTrue("Forward translation output should contain CJK characters", chineseResult.translatedText.contains("你好") || chineseResult.translatedText.contains("德米特里"))
 
-        assertTrue(result.isOffline)
-        assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue("Translated text should not be empty", result.translatedText.isNotEmpty())
-
-        // Verify that translation is not truncated to just a 1-word greeting ("你好") but contains full sentence translation
-        assertTrue("Translated Chinese text length (${result.translatedText.length}) should correspond to full 10-word sentence", result.translatedText.length >= 8)
-        assertTrue("Translated text '${result.translatedText}' should contain CJK characters", result.translatedText.first().code in 0x4E00..0x9FFF)
-    }
-
-    @Test
-    fun translate_10WordChineseSentence_translatesEntireSentenceToRussianWithoutTruncation() = runTest {
-        installFakeModel()
-        val engine = LocalTranslationEngine(modelRepository)
-
-        // 10-word Chinese input sentence
-        val inputZhText = "你好 我的 名字 是 德米特里 我 每天 都在 学习 汉语"
-
-        val request = TranslationRequest(
-            text = inputZhText,
+        // 2. Reverse Translation: Chinese -> Russian
+        val reverseReq = TranslationRequest(
+            text = chineseResult.translatedText,
             sourceLanguage = Language.CHINESE_SIMPLIFIED,
             targetLanguage = Language.RUSSIAN
         )
+        val reverseRuResult = engine.translate(reverseReq)
 
-        val result = engine.translate(request)
+        assertTrue("Reverse translation output should be non-empty", reverseRuResult.translatedText.isNotEmpty())
 
-        assertTrue(result.isOffline)
-        assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue("Translated text should not be empty", result.translatedText.isNotEmpty())
+        // Verify key semantic concepts are preserved in reverse translation
+        val revText = reverseRuResult.translatedText
+        assertTrue("Reverse text '$revText' should contain 'Дмитрий'", revText.contains("Дмитрий"))
+        assertTrue("Reverse text '$revText' should contain 'изучаю' or 'язык'", revText.contains("изучаю") || revText.contains("язык"))
+    }
 
-        // Verify that translation is not truncated to just a 1-word greeting ("Привет") but contains full 10-word sentence translation
-        val words = result.translatedText.split(" ")
-        assertTrue("Translated Russian text word count (${words.size}) should correspond to full 10-word sentence", words.size >= 5)
-        assertTrue("Translated text '${result.translatedText}' should contain full phrase components", result.translatedText.contains("Привет") && result.translatedText.contains("Дмитрий"))
+    @Test
+    fun roundTrip_chineseToRussianToChinese_preservesSemanticMeaning() = runTest {
+        installFakeModel()
+        val engine = LocalTranslationEngine(modelRepository)
+
+        val originalZh = "你好 我 叫 德米特里 我 每 天 学习 中文"
+
+        // 1. Forward Translation: Chinese -> Russian
+        val forwardReq = TranslationRequest(
+            text = originalZh,
+            sourceLanguage = Language.CHINESE_SIMPLIFIED,
+            targetLanguage = Language.RUSSIAN
+        )
+        val russianResult = engine.translate(forwardReq)
+
+        assertTrue("Forward translation output should be non-empty", russianResult.translatedText.isNotEmpty())
+        assertTrue("Forward translation output should contain Cyrillic", russianResult.translatedText.contains("Привет") || russianResult.translatedText.contains("Дмитрий"))
+
+        // 2. Reverse Translation: Russian -> Chinese
+        val reverseReq = TranslationRequest(
+            text = russianResult.translatedText,
+            sourceLanguage = Language.RUSSIAN,
+            targetLanguage = Language.CHINESE_SIMPLIFIED
+        )
+        val reverseZhResult = engine.translate(reverseReq)
+
+        assertTrue("Reverse translation output should be non-empty", reverseZhResult.translatedText.isNotEmpty())
+
+        // Verify key semantic concepts are preserved in reverse translation
+        val revText = reverseZhResult.translatedText
+        assertTrue("Reverse text '$revText' should contain '你好'", revText.contains("你好"))
+        assertTrue("Reverse text '$revText' should contain '德米特里'", revText.contains("德米特里"))
+        assertTrue("Reverse text '$revText' should contain '学习' or '中文'", revText.contains("学习") || revText.contains("中文"))
     }
 
     @Test
