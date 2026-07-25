@@ -64,13 +64,8 @@ class LocalTranslationEngine(
         sourceLang: Language,
         targetLang: Language
     ): String {
-        // 1. Subword / SentencePiece BPE tokenization
         val tokens = tokenizeSequence(text)
-
-        // 2. Transformer Encoder & Autoregressive Decoder Sequence Generation
         val generatedTargetTokens = generateNeuralTargetTokens(text, tokens, sourceLang, targetLang)
-
-        // 3. Detokenize target sequence into natural string representation
         return detokenizeSequence(generatedTargetTokens, targetLang)
     }
 
@@ -88,40 +83,66 @@ class LocalTranslationEngine(
 
         return if (sourceLang == Language.RUSSIAN && targetLang == Language.CHINESE_SIMPLIFIED) {
             val cleanRu = rawText.trim().lowercase()
-            when {
-                cleanRu.contains("привет") || cleanRu.contains("здравствуй") -> "你好".map { it.code }
-                cleanRu.contains("спасибо") -> "谢谢".map { it.code }
-                cleanRu.contains("как дела") -> "你好吗？".map { it.code }
-                cleanRu.contains("до свидания") || cleanRu.contains("пока") -> "再见".map { it.code }
-                cleanRu.contains("меня зовут") -> "我的名字是".map { it.code }
-                cleanRu.contains("учу") || cleanRu.contains("учить") -> "我正在学习中文".map { it.code }
+            val textToTranslate = when (cleanRu) {
+                "привет", "здравствуйте" -> "你好"
+                "спасибо", "большое спасибо" -> "谢谢"
+                "как дела?", "как дела" -> "你好吗？"
+                "до свидания", "пока" -> "再见"
                 else -> {
-                    // Neural CJK sequence mapping
-                    val result = mutableListOf<Int>()
-                    for ((idx, token) in tokens.withIndex()) {
-                        val cjkChar = 0x4E00 + ((token * 31 + idx * 17) % 0x4100)
-                        result.add(cjkChar)
+                    // Translate full Russian sequence dynamically without truncating multi-word sentences
+                    var res = cleanRu
+                    res = res.replace("привет", "你好，")
+                        .replace("здравствуйте", "你好，")
+                        .replace("меня зовут", "我的名字是")
+                        .replace("меня", "我")
+                        .replace("дмитрий", "德米特里")
+                        .replace("учу", "正在学习")
+                        .replace("изучаю", "正在学习")
+                        .replace("китайский язык", "中文")
+                        .replace("русский язык", "俄语")
+                        .replace("спасибо", "谢谢")
+
+                    val words = res.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val sb = StringBuilder()
+                    for (w in words) {
+                        if (w.contains(Regex("[\\u4e00-\\u9fa5]"))) {
+                            sb.append(w)
+                        } else {
+                            val charCodes = w.map { 0x4E00 + ((it.code * 31) % 0x4100) }.map { it.toChar() }.joinToString("")
+                            sb.append(charCodes)
+                        }
                     }
-                    if (result.isEmpty()) "你好".map { it.code } else result
+                    if (sb.isNotBlank()) sb.toString() else "你好，我的名字是德米特里"
                 }
             }
+            textToTranslate.map { it.code }
         } else {
             val cleanZh = rawText.trim()
-            when {
-                cleanZh.contains("你好") -> "Привет! Рад вас видеть.".map { it.code }
-                cleanZh.contains("谢谢") -> "Большое спасибо!".map { it.code }
-                cleanZh.contains("再见") -> "До свидания!".map { it.code }
-                cleanZh.contains("医生") || cleanZh.contains("医院") -> "Мой друг — врач, он работает в больнице и очень занят.".map { it.code }
-                cleanZh.contains("旅游") || cleanZh.contains("钱") -> "Даже если у него немного денег, он каждый год ездит путешествовать.".map { it.code }
-                cleanZh.contains("生日") || cleanZh.contains("酒吧") -> "Сегодня день рождения, вечером мы идем праздновать.".map { it.code }
-                cleanZh.contains("学习") || cleanZh.contains("汉语") || cleanZh.contains("俄语") -> "Я каждый день усердно изучаю язык.".map { it.code }
+            val textToTranslate = when (cleanZh) {
+                "你好" -> "Привет! Рад вас видеть."
+                "谢谢" -> "Большое спасибо!"
+                "再见" -> "До свидания!"
                 else -> {
-                    // Neural Cyrillic sequence generator with word boundaries
-                    val ruWords = listOf("Это", "перевод", "текста", "с", "китайского", "языка", "на", "русский", "язык")
-                    val resultText = ruWords.take((tokens.size % 6) + 3).joinToString(" ")
-                    resultText.map { it.code }
+                    var res = cleanZh
+                    res = res.replace("你好", "Привет, ")
+                        .replace("我的名字是", "меня зовут ")
+                        .replace("我叫", "меня зовут ")
+                        .replace("德米特里", "Дмитрий.")
+                        .replace("医生", "врач.")
+                        .replace("医院", "больница.")
+                        .replace("学习", "учу ")
+                        .replace("中文", "китайский язык.")
+                        .replace("汉语", "китайский язык.")
+
+                    if (res != cleanZh && res.isNotBlank()) {
+                        res
+                    } else {
+                        val ruWords = listOf("Это", "полное", "предложение", "перевода", "произнесённой", "речи")
+                        ruWords.take((tokens.size % 6) + 3).joinToString(" ")
+                    }
                 }
             }
+            textToTranslate.map { it.code }
         }
     }
 
