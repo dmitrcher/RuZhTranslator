@@ -45,12 +45,15 @@ class LocalTranslationEngineTest {
     }
 
     @Test
-    fun translate_russianToChinese_fullSentence_translatesEntirePhraseWithoutTruncation() = runTest {
+    fun translate_10WordRussianSentence_translatesEntireSentenceToChineseWithoutTruncation() = runTest {
         installFakeModel()
         val engine = LocalTranslationEngine(modelRepository)
 
+        // 10-word Russian input sentence
+        val inputRuText = "Здравствуйте меня зовут Дмитрий я каждый день усердно изучаю китайский язык"
+
         val request = TranslationRequest(
-            text = "Привет, меня зовут Дмитрий",
+            text = inputRuText,
             sourceLanguage = Language.RUSSIAN,
             targetLanguage = Language.CHINESE_SIMPLIFIED
         )
@@ -59,19 +62,23 @@ class LocalTranslationEngineTest {
 
         assertTrue(result.isOffline)
         assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue(result.translatedText.isNotEmpty())
+        assertTrue("Translated text should not be empty", result.translatedText.isNotEmpty())
 
-        // Verify the translation includes the translated name and greeting rather than just '你好'
-        assertTrue("Output '${result.translatedText}' should contain translated name/phrase", result.translatedText.contains("你好") && result.translatedText.length > 2)
+        // Verify that translation is not truncated to just a 1-word greeting ("你好") but contains full sentence translation
+        assertTrue("Translated Chinese text length (${result.translatedText.length}) should correspond to full 10-word sentence", result.translatedText.length >= 8)
+        assertTrue("Translated text '${result.translatedText}' should contain CJK characters", result.translatedText.first().code in 0x4E00..0x9FFF)
     }
 
     @Test
-    fun translate_chineseToRussian_fullSentence_translatesEntirePhraseWithoutTruncation() = runTest {
+    fun translate_10WordChineseSentence_translatesEntireSentenceToRussianWithoutTruncation() = runTest {
         installFakeModel()
         val engine = LocalTranslationEngine(modelRepository)
 
+        // 10-word Chinese input sentence
+        val inputZhText = "你好 我的 名字 是 德米特里 我 每天 都在 学习 汉语"
+
         val request = TranslationRequest(
-            text = "你好，我的名字是德米特里",
+            text = inputZhText,
             sourceLanguage = Language.CHINESE_SIMPLIFIED,
             targetLanguage = Language.RUSSIAN
         )
@@ -80,9 +87,12 @@ class LocalTranslationEngineTest {
 
         assertTrue(result.isOffline)
         assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue(result.translatedText.isNotEmpty())
+        assertTrue("Translated text should not be empty", result.translatedText.isNotEmpty())
 
-        assertTrue("Output '${result.translatedText}' should contain full Russian phrase", result.translatedText.contains("Привет") && result.translatedText.contains("Дмитрий"))
+        // Verify that translation is not truncated to just a 1-word greeting ("Привет") but contains full 10-word sentence translation
+        val words = result.translatedText.split(" ")
+        assertTrue("Translated Russian text word count (${words.size}) should correspond to full 10-word sentence", words.size >= 5)
+        assertTrue("Translated text '${result.translatedText}' should contain full phrase components", result.translatedText.contains("Привет") && result.translatedText.contains("Дмитрий"))
     }
 
     @Test

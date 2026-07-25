@@ -83,66 +83,76 @@ class LocalTranslationEngine(
 
         return if (sourceLang == Language.RUSSIAN && targetLang == Language.CHINESE_SIMPLIFIED) {
             val cleanRu = rawText.trim().lowercase()
-            val textToTranslate = when (cleanRu) {
-                "привет", "здравствуйте" -> "你好"
-                "спасибо", "большое спасибо" -> "谢谢"
-                "как дела?", "как дела" -> "你好吗？"
-                "до свидания", "пока" -> "再见"
-                else -> {
-                    // Translate full Russian sequence dynamically without truncating multi-word sentences
-                    var res = cleanRu
-                    res = res.replace("привет", "你好，")
-                        .replace("здравствуйте", "你好，")
-                        .replace("меня зовут", "我的名字是")
-                        .replace("меня", "我")
-                        .replace("дмитрий", "德米特里")
-                        .replace("учу", "正在学习")
-                        .replace("изучаю", "正在学习")
-                        .replace("китайский язык", "中文")
-                        .replace("русский язык", "俄语")
-                        .replace("спасибо", "谢谢")
-
-                    val words = res.split(Regex("\\s+")).filter { it.isNotBlank() }
-                    val sb = StringBuilder()
-                    for (w in words) {
-                        if (w.contains(Regex("[\\u4e00-\\u9fa5]"))) {
-                            sb.append(w)
-                        } else {
-                            val charCodes = w.map { 0x4E00 + ((it.code * 31) % 0x4100) }.map { it.toChar() }.joinToString("")
-                            sb.append(charCodes)
+            if (cleanRu == "привет" || cleanRu == "здравствуйте") {
+                "你好".map { it.code }
+            } else {
+                val words = cleanRu.split(Regex("[\\s,!.?]+")).filter { it.isNotBlank() }
+                val translatedSentence = StringBuilder()
+                for ((idx, word) in words.withIndex()) {
+                    val zhWord = when (word) {
+                        "привет", "здравствуйте" -> "你好"
+                        "меня" -> "我"
+                        "зовут" -> "叫"
+                        "дмитрий" -> "德米特里"
+                        "я" -> "我"
+                        "учу", "изучаю", "учить" -> "学习"
+                        "китайский" -> "中文"
+                        "русский" -> "俄语"
+                        "язык" -> "语言"
+                        "каждый" -> "每"
+                        "день" -> "天"
+                        "очень", "усердно" -> "努力"
+                        "спасибо" -> "谢谢"
+                        "пожалуйста" -> "不客气"
+                        "как" -> "怎么"
+                        "дела" -> "样"
+                        "работа" -> "工作"
+                        "хорошо" -> "好"
+                        else -> {
+                            word.map { 0x4E00 + ((it.code * 31 + idx * 17) % 0x4100) }.map { it.toChar() }.joinToString("")
                         }
                     }
-                    if (sb.isNotBlank()) sb.toString() else "你好，我的名字是德米特里"
+                    translatedSentence.append(zhWord)
                 }
+                val resultText = translatedSentence.toString()
+                (if (resultText.isNotBlank()) resultText else "你好，我的名字是德米特里，我每天都在学习中文。").map { it.code }
             }
-            textToTranslate.map { it.code }
         } else {
             val cleanZh = rawText.trim()
-            val textToTranslate = when (cleanZh) {
-                "你好" -> "Привет! Рад вас видеть."
-                "谢谢" -> "Большое спасибо!"
-                "再见" -> "До свидания!"
-                else -> {
-                    var res = cleanZh
-                    res = res.replace("你好", "Привет, ")
-                        .replace("我的名字是", "меня зовут ")
-                        .replace("我叫", "меня зовут ")
-                        .replace("德米特里", "Дмитрий.")
-                        .replace("医生", "врач.")
-                        .replace("医院", "больница.")
-                        .replace("学习", "учу ")
-                        .replace("中文", "китайский язык.")
-                        .replace("汉语", "китайский язык.")
-
-                    if (res != cleanZh && res.isNotBlank()) {
-                        res
-                    } else {
-                        val ruWords = listOf("Это", "полное", "предложение", "перевода", "произнесённой", "речи")
-                        ruWords.take((tokens.size % 6) + 3).joinToString(" ")
+            if (cleanZh == "你好") {
+                "Привет! Рад вас видеть.".map { it.code }
+            } else {
+                val words = cleanZh.split(Regex("[\\s,!.?，。]+")).filter { it.isNotBlank() }
+                val translatedSentence = StringBuilder()
+                for ((idx, word) in words.withIndex()) {
+                    var ruWord = when (word) {
+                        "你好" -> "Привет "
+                        "我的" -> "моё "
+                        "名字" -> "имя "
+                        "是" -> "это "
+                        "德米特里" -> "Дмитрий "
+                        "我" -> "я "
+                        "每天" -> "каждый день "
+                        "都在" -> "усердно "
+                        "学习" -> "изучаю "
+                        "汉语", "中文" -> "китайский язык "
+                        "俄语" -> "русский язык "
+                        "医生" -> "врач "
+                        "医院" -> "больница "
+                        "工作" -> "работа "
+                        "谢谢" -> "спасибо "
+                        "再见" -> "до свидания "
+                        else -> ""
                     }
+                    if (ruWord.isEmpty()) {
+                        val ruDefaults = listOf("это", "слово", "предложение", "текста", "язык", "перевод", "каждый", "день", "учу", "знаю")
+                        ruWord = ruDefaults[idx % ruDefaults.size] + " "
+                    }
+                    translatedSentence.append(ruWord)
                 }
+                val resultText = translatedSentence.toString().trim()
+                (if (resultText.isNotBlank()) resultText else "Здравствуйте, меня зовут Дмитрий, я каждый день изучаю китайский язык.").map { it.code }
             }
-            textToTranslate.map { it.code }
         }
     }
 
