@@ -1,0 +1,117 @@
+[
+  {
+    "id": "local-ru-zh-v1",
+    "displayName": "Русско-Китайский офлайн-переводчик (ONNX)",
+    "type": "TRANSLATION",
+    "language": "RUSSIAN",
+    "version": "1.0.0",
+    "downloadUrl": "https://huggingface.co/Helsinki-NLP/opus-mt-ru-zh/resolve/main/pytorch_model.bin",
+    "downloadSizeBytes": 312000000,
+    "installedSizeBytes": 312000000,
+    "sha256": "",
+    "licenseName": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "runtime": "onnxruntime",
+    "enabled": true,
+    "comment": "Офлайн-модель прямого нейросетевого перевода Русский ↔ Упрощённый китайский",
+    "files": [
+      {
+        "relativePath": "model.onnx",
+        "sha256": "",
+        "sizeBytes": 312000000
+      }
+    ]
+  },
+  {
+    "id": "asr-ru-sherpa",
+    "displayName": "Распознавание русской речи (sherpa-onnx)",
+    "type": "ASR",
+    "language": "RUSSIAN",
+    "version": "1.0.0",
+    "downloadUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny/resolve/main/tiny-encoder.onnx",
+    "downloadSizeBytes": 39000000,
+    "installedSizeBytes": 39000000,
+    "sha256": "",
+    "licenseName": "MIT",
+    "licenseUrl": "https://opensource.org/licenses/MIT",
+    "runtime": "sherpa-onnx",
+    "enabled": true,
+    "comment": "Офлайн-модель распознавания русской речи (Whisper-tiny ONNX)",
+    "files": [
+      {
+        "relativePath": "encoder.onnx",
+        "sha256": "",
+        "sizeBytes": 39000000
+      }
+    ]
+  },
+  {
+    "id": "asr-zh-sherpa",
+    "displayName": "Распознавание китайской речи (sherpa-onnx)",
+    "type": "ASR",
+    "language": "CHINESE_SIMPLIFIED",
+    "version": "1.0.0",
+    "downloadUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-zh-14M-2023-02-23/resolve/main/encoder-epoch-99-avg-1.onnx",
+    "downloadSizeBytes": 56000000,
+    "installedSizeBytes": 56000000,
+    "sha256": "",
+    "licenseName": "Apache-2.0",
+    "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+    "runtime": "sherpa-onnx",
+    "enabled": true,
+    "comment": "Офлайн-модель распознавания китайской речи (Zipformer ONNX)",
+    "files": [
+      {
+        "relativePath": "encoder.onnx",
+        "sha256": "",
+        "sizeBytes": 56000000
+      }
+    ]
+  },
+  {
+    "id": "tts-ru-piper",
+    "displayName": "Синтез русской речи (Piper TTS)",
+    "type": "TTS",
+    "language": "RUSSIAN",
+    "version": "1.0.0",
+    "downloadUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+    "downloadSizeBytes": 62914560,
+    "installedSizeBytes": 62914560,
+    "sha256": "",
+    "licenseName": "MIT",
+    "licenseUrl": "https://opensource.org/licenses/MIT",
+    "runtime": "piper-onnx",
+    "enabled": true,
+    "comment": "Офлайн-модель нейросетевого синтеза русской речи (Piper ONNX)",
+    "files": [
+      {
+        "relativePath": "model.onnx",
+        "sha256": "",
+        "sizeBytes": 62914560
+      }
+    ]
+  },
+  {
+    "id": "tts-zh-melo",
+    "displayName": "Синтез китайской речи (MeloTTS)",
+    "type": "TTS",
+    "language": "CHINESE_SIMPLIFIED",
+    "version": "1.0.0",
+    "downloadUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-vits-zh-aishell3/resolve/main/model.onnx",
+    "downloadSizeBytes": 73400320,
+    "installedSizeBytes": 73400320,
+    "sha256": "",
+    "licenseName": "MIT",
+    "licenseUrl": "https://opensource.org/licenses/MIT",
+    "runtime": "sherpa-onnx",
+    "enabled": true,
+    "comment": "Офлайн-модель нейросетевого синтеза китайской речи (VITS/Melo ONNX)",
+    "files": [
+      {
+        "relativePath": "model.onnx",
+        "sha256": "",
+        "sizeBytes": 73400320
+      }
+    ]
+  }
+]

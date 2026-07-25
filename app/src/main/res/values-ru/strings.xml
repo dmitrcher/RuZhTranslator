@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">RuZh Переводчик</string>
+    <string name="translate_text_action">Перевести в RuZh</string>
+    <string name="tab_text">Текст</string>
+    <string name="tab_voice">Диалог</string>
+    <string name="tab_screen">Экран</string>
+    <string name="tab_models">Модели</string>
+    <string name="tab_settings">Настройки</string>
+    <string name="history">История</string>
+    <string name="diagnostics">Диагностика</string>
+    <string name="lang_ru">Русский</string>
+    <string name="lang_zh">Китайский (упрощённый)</string>
+    <string name="lang_zh_trad">Китайский (традиционный)</string>
+</resources>
