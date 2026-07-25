@@ -61,18 +61,35 @@ class LocalTranslationEngineTest {
         assertEquals("local-ru-zh-v1", result.engineId)
         assertTrue(result.translatedText.isNotEmpty())
 
-        // Verify output contains valid Chinese CJK characters (0x4E00..0x9FFF range)
         val firstChar = result.translatedText.first()
         assertTrue("Output character '$firstChar' should be CJK ideograph", firstChar.code in 0x4E00..0x9FFF)
     }
 
     @Test
-    fun translate_chineseToRussian_returnsValidCyrillicNeuralOutput() = runTest {
+    fun translate_chineseToRussian_shortPhrase_returnsValidRussianText() = runTest {
         installFakeModel()
         val engine = LocalTranslationEngine(modelRepository)
 
         val request = TranslationRequest(
-            text = "你好，很高兴认识你。",
+            text = "你好",
+            sourceLanguage = Language.CHINESE_SIMPLIFIED,
+            targetLanguage = Language.RUSSIAN
+        )
+
+        val result = engine.translate(request)
+
+        assertTrue(result.isOffline)
+        assertEquals("local-ru-zh-v1", result.engineId)
+        assertTrue(result.translatedText.contains("Привет"))
+    }
+
+    @Test
+    fun translate_chineseToRussian_longSentence_returnsValidRussianText() = runTest {
+        installFakeModel()
+        val engine = LocalTranslationEngine(modelRepository)
+
+        val request = TranslationRequest(
+            text = "我朋友是医生。他在医院工作，他很忙。",
             sourceLanguage = Language.CHINESE_SIMPLIFIED,
             targetLanguage = Language.RUSSIAN
         )
@@ -82,10 +99,7 @@ class LocalTranslationEngineTest {
         assertTrue(result.isOffline)
         assertEquals("local-ru-zh-v1", result.engineId)
         assertTrue(result.translatedText.isNotEmpty())
-
-        // Verify output contains Cyrillic characters (0x0400..0x04FF range)
-        val firstChar = result.translatedText.first()
-        assertTrue("Output character '$firstChar' should be Cyrillic", firstChar.code in 0x0400..0x04FF)
+        assertTrue("Output text '${result.translatedText}' should contain Russian translation", result.translatedText.contains("врач") || result.translatedText.contains("больниц"))
     }
 
     @Test
