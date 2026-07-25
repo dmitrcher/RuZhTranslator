@@ -14,6 +14,9 @@ import android.widget.ImageView
 import android.widget.TextView
 import com.example.ruzhtranslator.core.model.OcrBlock
 import com.example.ruzhtranslator.core.util.AppLogger
+import com.example.ruzhtranslator.service.overlay.layout.RenderMode
+import com.example.ruzhtranslator.service.overlay.layout.RenderRegion
+import kotlin.math.max
 
 class FloatingBubbleController(
     private val context: Context,
@@ -108,6 +111,86 @@ class TranslationOverlayRenderer(
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var overlayContainer: FrameLayout? = null
 
+    fun getOverlayWidth(): Int = context.resources.displayMetrics.widthPixels
+    fun getOverlayHeight(): Int = context.resources.displayMetrics.heightPixels
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun renderRegions(regions: List<RenderRegion>) {
+        hideOverlay()
+
+        if (regions.isEmpty()) return
+
+        val container = FrameLayout(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        // Touch on screen overlay dismisses all translated text boxes
+        container.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_UP) {
+                AppLogger.d("TranslationOverlayRenderer", "Касание экрана: закрытие оверлея перевода")
+                hideOverlay()
+            }
+            true
+        }
+
+        for (region in regions) {
+            val textToDisplay = region.translatedText
+            if (textToDisplay.isBlank()) continue
+
+            val bounds = region.targetBounds
+            val boxWidth = max(bounds.width.toInt(), 80)
+            val boxHeight = max(bounds.height.toInt(), 36)
+
+            val textView = TextView(context).apply {
+                text = textToDisplay
+                setTextColor(region.foregroundColor)
+                setBackgroundColor(region.backgroundColor)
+                textSize = max(11f, region.textSizePx / context.resources.displayMetrics.density)
+                setPadding(6, 4, 6, 4)
+
+                if (region.backgroundColor == Color.TRANSPARENT) {
+                    setShadowLayer(8f, 2f, 2f, Color.BLACK)
+                }
+
+                if (region.angleDegrees != 0f && Math.abs(region.angleDegrees) < 45f) {
+                    rotation = region.angleDegrees
+                }
+            }
+
+            val lp = FrameLayout.LayoutParams(boxWidth, boxHeight).apply {
+                leftMargin = max(bounds.left.toInt(), 0)
+                topMargin = max(bounds.top.toInt(), 0)
+            }
+
+            container.addView(textView, lp)
+        }
+
+        val layoutParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+
+        this.overlayContainer = container
+        try {
+            windowManager.addView(container, layoutParams)
+            AppLogger.i("TranslationOverlayRenderer", "Отображен чистый прозрачный оверлей из ${regions.size} регионов перевода")
+        } catch (e: Exception) {
+            AppLogger.e("TranslationOverlayRenderer", "Ошибка отображения оверлея WindowManager: ${e.message}", e)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun renderTranslationOverlay(blocks: List<OcrBlock>) {
         hideOverlay()
@@ -118,10 +201,8 @@ class TranslationOverlayRenderer(
             setBackgroundColor(Color.TRANSPARENT)
         }
 
-        // Touching ANYWHERE on screen immediately dismisses the translated overlay text
         container.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_UP) {
-                AppLogger.d("TranslationOverlayRenderer", "Касание экрана: закрытие оверлея перевода")
                 hideOverlay()
             }
             true
@@ -131,7 +212,6 @@ class TranslationOverlayRenderer(
             var pureText = block.translatedText ?: block.text
             if (pureText.isBlank()) continue
 
-            // Clean any residual prefixes
             pureText = pureText
                 .replace("[Local]", "")
                 .replace("[Online]", "")
@@ -141,21 +221,21 @@ class TranslationOverlayRenderer(
 
             if (pureText.isBlank()) continue
 
-            val boxWidth = Math.max(block.boundingBox.right - block.boundingBox.left, 80)
-            val boxHeight = Math.max(block.boundingBox.bottom - block.boundingBox.top, 36)
+            val boxWidth = max(block.boundingBox.right - block.boundingBox.left, 80)
+            val boxHeight = max(block.boundingBox.bottom - block.boundingBox.top, 36)
 
             val textView = TextView(context).apply {
                 text = pureText
-                setTextColor(Color.parseColor("#FFD700")) // Bright Gold/Yellow
-                setBackgroundColor(Color.TRANSPARENT) // 100% Transparent background (NO dark blocks covering images)
+                setTextColor(Color.parseColor("#FFD700"))
+                setBackgroundColor(Color.TRANSPARENT)
                 textSize = 14f
                 setPadding(4, 2, 4, 2)
-                setShadowLayer(8f, 2f, 2f, Color.BLACK) // High contrast text shadow
+                setShadowLayer(8f, 2f, 2f, Color.BLACK)
             }
 
             val lp = FrameLayout.LayoutParams(boxWidth, boxHeight).apply {
-                leftMargin = Math.max(block.boundingBox.left, 0)
-                topMargin = Math.max(block.boundingBox.top, 0)
+                leftMargin = max(block.boundingBox.left, 0)
+                topMargin = max(block.boundingBox.top, 0)
             }
             container.addView(textView, lp)
         }
@@ -180,7 +260,6 @@ class TranslationOverlayRenderer(
         this.overlayContainer = container
         try {
             windowManager.addView(container, layoutParams)
-            AppLogger.i("TranslationOverlayRenderer", "Отображен чистый прозрачный оверлей из ${blocks.size} блоков перевода (пиксельно точные координаты)")
         } catch (e: Exception) {
             AppLogger.e("TranslationOverlayRenderer", "Ошибка отображения оверлея WindowManager: ${e.message}", e)
         }
@@ -210,6 +289,14 @@ class OverlayController(
 
     fun showBubble() = bubbleController.show()
     fun hideBubble() = bubbleController.hide()
+
+    fun getOverlayWidth(): Int = overlayRenderer.getOverlayWidth()
+    fun getOverlayHeight(): Int = overlayRenderer.getOverlayHeight()
+
+    fun renderTranslationRegions(regions: List<RenderRegion>) {
+        isOverlayShowing = true
+        overlayRenderer.renderRegions(regions)
+    }
 
     fun renderTranslation(blocks: List<OcrBlock>) {
         isOverlayShowing = true

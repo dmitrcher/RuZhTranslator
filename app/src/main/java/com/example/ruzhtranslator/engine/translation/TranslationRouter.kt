@@ -12,12 +12,13 @@ class TranslationRouter(
     private val settingsRepository: SettingsRepository
 ) {
 
+    fun getActiveEngineId(): String = "router-active"
+
     suspend fun translate(request: TranslationRequest): TranslationResult {
         val settings = settingsRepository.settingsFlow.first()
         val mode = request.mode
 
         if (settings.privacyModeEnabled) {
-            // Privacy mode forces LOCAL_ONLY
             return localEngine.translate(request)
         }
 

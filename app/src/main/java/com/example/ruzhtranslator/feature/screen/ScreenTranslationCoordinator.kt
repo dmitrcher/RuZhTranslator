@@ -1,13 +1,22 @@
 package com.example.ruzhtranslator.feature.screen
 
 import android.graphics.Bitmap
+import com.example.ruzhtranslator.core.model.BoundingBox
 import com.example.ruzhtranslator.core.model.Language
 import com.example.ruzhtranslator.core.model.OcrBlock
-import com.example.ruzhtranslator.core.model.TranslationRequest
 import com.example.ruzhtranslator.engine.capture.Screenshotter
 import com.example.ruzhtranslator.engine.ocr.OcrRouter
+import com.example.ruzhtranslator.engine.ocr.geometry.FrameGeometry
+import com.example.ruzhtranslator.engine.ocr.pipeline.OcrPostProcessor
+import com.example.ruzhtranslator.engine.ocr.pipeline.SemanticRegionBuilder
+import com.example.ruzhtranslator.engine.translation.TranslationBatcher
 import com.example.ruzhtranslator.engine.translation.TranslationRouter
 import com.example.ruzhtranslator.service.overlay.OverlayController
+import com.example.ruzhtranslator.service.overlay.layout.BackgroundMaskGenerator
+import com.example.ruzhtranslator.service.overlay.layout.RenderRegion
+import com.example.ruzhtranslator.service.overlay.layout.TranslationLayoutEngine
+import com.example.ruzhtranslator.service.overlay.layout.TranslationLayoutRequest
+import com.example.ruzhtranslator.service.overlay.tracking.TextRegionTracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +27,7 @@ data class ScreenTranslationState(
     val isProcessing: Boolean = false,
     val lastCapturedBitmap: Bitmap? = null,
     val ocrBlocks: List<OcrBlock> = emptyList(),
+    val renderRegions: List<RenderRegion> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -30,6 +40,14 @@ class ScreenTranslationCoordinator(
 
     private var screenshotter: Screenshotter? = null
     private var overlayController: OverlayController? = null
+
+    // Pipeline components
+    private val ocrPostProcessor = OcrPostProcessor()
+    private val semanticRegionBuilder = SemanticRegionBuilder()
+    private val translationBatcher = TranslationBatcher(translationRouter)
+    private val layoutEngine = TranslationLayoutEngine()
+    private val maskGenerator = BackgroundMaskGenerator()
+    private val textRegionTracker = TextRegionTracker()
 
     fun setScreenshotter(screenshotter: Screenshotter) {
         this.screenshotter = screenshotter
@@ -57,30 +75,77 @@ class ScreenTranslationCoordinator(
                 return
             }
 
-            val blocks = ocrRouter.recognize(frame.bitmap, sourceLang)
-            val translatedBlocks = mutableListOf<OcrBlock>()
+            val bitmap = frame.bitmap
+            val overlayW = overlayController?.getOverlayWidth() ?: bitmap.width
+            val overlayH = overlayController?.getOverlayHeight() ?: bitmap.height
 
-            for (block in blocks) {
-                if (block.text.isBlank()) continue
-                val req = TranslationRequest(block.text, sourceLang, targetLang)
-                val res = try {
-                    translationRouter.translate(req).translatedText
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    block.text
-                }
-                translatedBlocks.add(block.copy(translatedText = res))
+            val frameGeometry = FrameGeometry(
+                frameId = frame.timestamp,
+                timestampMs = frame.timestamp,
+                sourceWidth = bitmap.width,
+                sourceHeight = bitmap.height,
+                displayWidth = overlayW,
+                displayHeight = overlayH,
+                overlayWidth = overlayW,
+                overlayHeight = overlayH
+            )
+
+            // 1. Raw OCR line extraction
+            val rawLines = ocrRouter.recognizeLines(bitmap, sourceLang)
+
+            // 2. OCR Post-processing (Line splitting, direction detection, deduplication, reading order)
+            val processedLines = ocrPostProcessor.process(rawLines)
+
+            // 3. Semantic region grouping (Combining lines into logical paragraphs/UI blocks)
+            val semanticRegions = semanticRegionBuilder.buildRegions(processedLines, sourceLang)
+
+            // 4. Batch translation with region ID tracking and caching
+            val translatedRegions = translationBatcher.translateBatch(semanticRegions, sourceLang, targetLang)
+
+            // 5. Layout engine (Exact, Adaptive, Expanded, Callout Card, Subtitle cascade)
+            val unTrackedRenderRegions = translatedRegions.map { translatedRegion ->
+                val request = TranslationLayoutRequest(
+                    region = translatedRegion,
+                    overlayWidth = overlayW,
+                    overlayHeight = overlayH
+                )
+                val layoutResult = layoutEngine.layout(request)
+
+                // Background mask & contrast styling
+                val (bgColor, fgColor) = maskGenerator.generateMaskStyle(bitmap, layoutResult.targetBounds)
+                layoutResult.copy(
+                    backgroundColor = bgColor,
+                    foregroundColor = fgColor
+                )
+            }
+
+            // 6. Region tracking & smoothing across frames to eliminate screen flicker
+            val trackedRenderRegions = textRegionTracker.updateTracks(unTrackedRenderRegions)
+
+            // 7. Backward-compatible OcrBlock conversion for legacy UI components
+            val legacyBlocks = semanticRegions.map { region ->
+                val bounds = region.bounds
+                OcrBlock(
+                    id = region.id,
+                    text = region.sourceText,
+                    boundingBox = BoundingBox(bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt()),
+                    confidence = region.groupingConfidence,
+                    detectedLanguage = sourceLang,
+                    translatedText = translatedRegions.find { it.regionId == region.id }?.translatedText
+                )
             }
 
             _state.value = ScreenTranslationState(
                 isCapturing = true,
                 isProcessing = false,
-                lastCapturedBitmap = frame.bitmap,
-                ocrBlocks = translatedBlocks,
+                lastCapturedBitmap = bitmap,
+                ocrBlocks = legacyBlocks,
+                renderRegions = trackedRenderRegions,
                 errorMessage = null
             )
 
-            overlayController?.renderTranslation(translatedBlocks)
+            overlayController?.renderTranslationRegions(trackedRenderRegions)
+
         } catch (e: Exception) {
             if (e is CancellationException) return
             _state.value = _state.value.copy(isProcessing = false, errorMessage = e.message)
@@ -88,8 +153,10 @@ class ScreenTranslationCoordinator(
     }
 
     fun clearOverlay() {
+        textRegionTracker.clear()
+        translationBatcher.clearCache()
         overlayController?.clearOverlay()
-        _state.value = _state.value.copy(ocrBlocks = emptyList())
+        _state.value = _state.value.copy(ocrBlocks = emptyList(), renderRegions = emptyList())
     }
 
     fun stop() {
