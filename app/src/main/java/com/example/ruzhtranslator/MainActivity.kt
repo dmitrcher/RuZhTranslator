@@ -9,13 +9,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.example.ruzhtranslator.ui.navigation.RuZhNavHost
 import com.example.ruzhtranslator.ui.theme.RuZhTranslatorTheme
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val appContainer = (application as RuZhApplication).appContainer
 
         setContent {
             RuZhTranslatorTheme {
@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    RuZhNavHost(appContainer = appContainer)
+                    RuZhNavHost()
                 }
             }
         }

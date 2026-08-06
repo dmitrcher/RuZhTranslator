@@ -38,10 +38,11 @@ data class UserSettings(
     val hasApiKey: Boolean = false
 )
 
-class SettingsRepository(
+open class SettingsRepository(
     private val context: Context,
     private val secretStore: SecretStore
 ) {
+
     private object Keys {
         val SOURCE_LANG = stringPreferencesKey("source_language")
         val TARGET_LANG = stringPreferencesKey("target_language")
@@ -69,43 +70,52 @@ class SettingsRepository(
 
     private val apiKeyAlias = "openai_api_key"
 
-    val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
-        UserSettings(
-            sourceLanguage = parseLanguage(prefs[Keys.SOURCE_LANG], Language.RUSSIAN),
-            targetLanguage = parseLanguage(prefs[Keys.TARGET_LANG], Language.CHINESE_SIMPLIFIED),
-            engineMode = parseEngineMode(prefs[Keys.ENGINE_MODE], EngineMode.AUTO),
-            selectedLocalTranslator = prefs[Keys.SELECTED_LOCAL_TRANSLATOR] ?: "local-ru-zh-v1",
-            selectedOnlineTranslator = prefs[Keys.SELECTED_ONLINE_TRANSLATOR] ?: "openai-compatible",
-            selectedRussianAsrModel = prefs[Keys.SELECTED_RU_ASR] ?: "asr-ru-sherpa",
-            selectedChineseAsrModel = prefs[Keys.SELECTED_ZH_ASR] ?: "asr-zh-sherpa",
-            selectedRussianTtsModel = prefs[Keys.SELECTED_RU_TTS] ?: "tts-ru-piper",
-            selectedChineseTtsModel = prefs[Keys.SELECTED_ZH_TTS] ?: "tts-zh-melo",
-            speechRate = prefs[Keys.SPEECH_RATE] ?: 1.0f,
-            autoTtsEnabled = prefs[Keys.AUTO_TTS] ?: false,
-            screenTranslationMode = prefs[Keys.SCREEN_MODE] ?: "OVERLAY_FULL",
-            ocrAutoFrequencyMs = prefs[Keys.OCR_FREQ] ?: 2000L,
-            cloudAllowed = prefs[Keys.CLOUD_ALLOWED] ?: true,
-            cloudImageAllowed = prefs[Keys.CLOUD_IMAGE_ALLOWED] ?: false,
-            cloudAudioAllowed = prefs[Keys.CLOUD_AUDIO_ALLOWED] ?: false,
-            openAiEndpoint = prefs[Keys.OPENAI_ENDPOINT] ?: "https://api.openai.com/v1",
-            openAiModel = prefs[Keys.OPENAI_MODEL] ?: "gpt-4o-mini",
-            saveHistoryEnabled = prefs[Keys.SAVE_HISTORY] ?: true,
-            saveSourceTextEnabled = prefs[Keys.SAVE_SOURCE_TEXT] ?: true,
-            privacyModeEnabled = prefs[Keys.PRIVACY_MODE] ?: false,
-            debugLoggingEnabled = prefs[Keys.DEBUG_LOGGING] ?: false,
-            hasApiKey = !secretStore.readSecret(apiKeyAlias).isNull_or_empty()
-        )
+    open val settingsFlow: Flow<UserSettings> by lazy {
+        context.dataStore.data.map { prefs ->
+            UserSettings(
+                sourceLanguage = parseLanguage(prefs[Keys.SOURCE_LANG], Language.RUSSIAN),
+                targetLanguage = parseLanguage(prefs[Keys.TARGET_LANG], Language.CHINESE_SIMPLIFIED),
+                engineMode = parseEngineMode(prefs[Keys.ENGINE_MODE], EngineMode.AUTO),
+                selectedLocalTranslator = prefs[Keys.SELECTED_LOCAL_TRANSLATOR] ?: "local-ru-zh-v1",
+                selectedOnlineTranslator = prefs[Keys.SELECTED_ONLINE_TRANSLATOR] ?: "openai-compatible",
+                selectedRussianAsrModel = prefs[Keys.SELECTED_RU_ASR] ?: "asr-ru-sherpa",
+                selectedChineseAsrModel = prefs[Keys.SELECTED_ZH_ASR] ?: "asr-zh-sherpa",
+                selectedRussianTtsModel = prefs[Keys.SELECTED_RU_TTS] ?: "tts-ru-piper",
+                selectedChineseTtsModel = prefs[Keys.SELECTED_ZH_TTS] ?: "tts-zh-melo",
+                speechRate = prefs[Keys.SPEECH_RATE] ?: 1.0f,
+                autoTtsEnabled = prefs[Keys.AUTO_TTS] ?: false,
+                screenTranslationMode = prefs[Keys.SCREEN_MODE] ?: "OVERLAY_FULL",
+                ocrAutoFrequencyMs = prefs[Keys.OCR_FREQ] ?: 2000L,
+                cloudAllowed = prefs[Keys.CLOUD_ALLOWED] ?: true,
+                cloudImageAllowed = prefs[Keys.CLOUD_IMAGE_ALLOWED] ?: false,
+                cloudAudioAllowed = prefs[Keys.CLOUD_AUDIO_ALLOWED] ?: false,
+                openAiEndpoint = prefs[Keys.OPENAI_ENDPOINT] ?: "https://api.openai.com/v1",
+                openAiModel = prefs[Keys.OPENAI_MODEL] ?: "gpt-4o-mini",
+                saveHistoryEnabled = prefs[Keys.SAVE_HISTORY] ?: true,
+                saveSourceTextEnabled = prefs[Keys.SAVE_SOURCE_TEXT] ?: true,
+                privacyModeEnabled = prefs[Keys.PRIVACY_MODE] ?: false,
+                debugLoggingEnabled = prefs[Keys.DEBUG_LOGGING] ?: false,
+                hasApiKey = !secretStore.readSecret(apiKeyAlias).isNull_or_empty()
+            )
+        }
     }
 
-    suspend fun updateSourceLanguage(lang: Language) {
+    open suspend fun updateSourceLanguage(lang: Language) {
         context.dataStore.edit { prefs -> prefs[Keys.SOURCE_LANG] = lang.name }
     }
 
-    suspend fun updateTargetLanguage(lang: Language) {
+    open suspend fun updateTargetLanguage(lang: Language) {
         context.dataStore.edit { prefs -> prefs[Keys.TARGET_LANG] = lang.name }
     }
 
-    suspend fun swapLanguages() {
+    open suspend fun updateLanguages(sourceLang: Language, targetLang: Language) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SOURCE_LANG] = sourceLang.name
+            prefs[Keys.TARGET_LANG] = targetLang.name
+        }
+    }
+
+    open suspend fun swapLanguages() {
         context.dataStore.edit { prefs ->
             val src = parseLanguage(prefs[Keys.SOURCE_LANG], Language.RUSSIAN)
             val tgt = parseLanguage(prefs[Keys.TARGET_LANG], Language.CHINESE_SIMPLIFIED)
@@ -114,15 +124,15 @@ class SettingsRepository(
         }
     }
 
-    suspend fun updateEngineMode(mode: EngineMode) {
+    open suspend fun updateEngineMode(mode: EngineMode) {
         context.dataStore.edit { prefs -> prefs[Keys.ENGINE_MODE] = mode.name }
     }
 
-    suspend fun updateCloudAllowed(allowed: Boolean) {
+    open suspend fun updateCloudAllowed(allowed: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.CLOUD_ALLOWED] = allowed }
     }
 
-    suspend fun updatePrivacyMode(enabled: Boolean) {
+    open suspend fun updatePrivacyMode(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.PRIVACY_MODE] = enabled }
     }
 

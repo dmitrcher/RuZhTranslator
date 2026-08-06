@@ -11,3 +11,7 @@
 local.properties
 *.apk
 *.aab
+.kotlin/
+*.wav
+**/build/
+app/src/main/assets/models/

@@ -56,15 +56,21 @@ class MediaProjectionScreenshotter(
                     val rowPadding = rowStride - pixelStride * width
 
                     val rawWidth = width + rowPadding / pixelStride
-                    val bitmap = Bitmap.createBitmap(
+                    val fullBitmap = Bitmap.createBitmap(
                         rawWidth,
                         height,
                         Bitmap.Config.ARGB_8888
                     )
-                    bitmap.copyPixelsFromBuffer(buffer)
-                    val realWidth = Math.min(width, bitmap.width)
-                    val realHeight = Math.min(height, bitmap.height)
-                    val croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, realWidth, realHeight)
+                    fullBitmap.copyPixelsFromBuffer(buffer)
+                    val realWidth = Math.min(width, fullBitmap.width)
+                    val realHeight = Math.min(height, fullBitmap.height)
+                    val croppedBitmap = if (realWidth == rawWidth && realHeight == height) {
+                        fullBitmap
+                    } else {
+                        val cropped = Bitmap.createBitmap(fullBitmap, 0, 0, realWidth, realHeight)
+                        fullBitmap.recycle() // Recycle intermediate full-sized bitmap to free native memory immediately
+                        cropped
+                    }
                     return@withContext CapturedFrame(croppedBitmap)
                 }
             } catch (_: Exception) {

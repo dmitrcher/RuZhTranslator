@@ -2,7 +2,12 @@ package com.example.ruzhtranslator
 
 import android.content.Context
 import com.example.ruzhtranslator.core.database.*
+import com.example.ruzhtranslator.core.dispatchers.AppDispatchers
 import com.example.ruzhtranslator.core.model.Language
+import com.example.ruzhtranslator.core.model.ModelProvisioningManager
+import com.example.ruzhtranslator.core.resource.DefaultResourceBudgetManager
+import com.example.ruzhtranslator.core.resource.ResourceBudgetManager
+import com.example.ruzhtranslator.core.scope.*
 import com.example.ruzhtranslator.core.security.AndroidKeystoreSecretStore
 import com.example.ruzhtranslator.core.security.SecretStore
 import com.example.ruzhtranslator.core.settings.SettingsRepository
@@ -17,11 +22,14 @@ import com.example.ruzhtranslator.feature.voice.VoiceTranslationCoordinator
 
 interface AppContainer {
     val context: Context
+    val dispatchers: AppDispatchers
+    val resourceBudgetManager: ResourceBudgetManager
     val secretStore: SecretStore
     val settingsRepository: SettingsRepository
     val translationHistoryRepository: TranslationHistoryRepository
     val modelRepository: ModelRepository
     val modelManager: ModelManager
+    val modelProvisioningManager: ModelProvisioningManager
 
     val localTranslationEngine: LocalTranslationEngine
     val onlineTranslationEngine: OpenAiCompatibleTranslationEngine
@@ -37,17 +45,20 @@ interface AppContainer {
     val asrRouter: AsrRouter
     val audioCaptureManager: AudioCaptureManager
 
-    val localTtsEngine: LocalTtsEngine
-    val systemTtsEngine: AndroidSystemTtsEngine
-    val onlineTtsEngine: OpenAiCompatibleTtsEngine
-    val ttsRouter: TtsRouter
+    val ttsCoordinator: TtsCoordinator
 
     val screenTranslationCoordinator: ScreenTranslationCoordinator
     val voiceTranslationCoordinator: VoiceTranslationCoordinator
+
+    fun createTranslationSession(): TranslationSessionScope
+    fun createVoiceSession(): VoiceSessionScope
+    fun createOverlaySession(): OverlaySessionScope
 }
 
 class DefaultAppContainer(
-    override val context: Context
+    override val context: Context,
+    override val dispatchers: AppDispatchers = AppDispatchers(),
+    override val resourceBudgetManager: ResourceBudgetManager = DefaultResourceBudgetManager()
 ) : AppContainer {
 
     override val secretStore: SecretStore by lazy {
@@ -74,8 +85,12 @@ class DefaultAppContainer(
         DefaultModelManager(context, modelRepository)
     }
 
+    override val modelProvisioningManager: ModelProvisioningManager by lazy {
+        ModelProvisioningManager(context, modelRepository)
+    }
+
     override val localTranslationEngine: LocalTranslationEngine by lazy {
-        LocalTranslationEngine(modelRepository)
+        LocalTranslationEngine(modelRepository, dispatcher = dispatchers.inference)
     }
 
     override val onlineTranslationEngine: OpenAiCompatibleTranslationEngine by lazy {
@@ -118,20 +133,8 @@ class DefaultAppContainer(
         AudioCaptureManager()
     }
 
-    override val localTtsEngine: LocalTtsEngine by lazy {
-        LocalTtsEngine(modelRepository)
-    }
-
-    override val systemTtsEngine: AndroidSystemTtsEngine by lazy {
-        AndroidSystemTtsEngine(context)
-    }
-
-    override val onlineTtsEngine: OpenAiCompatibleTtsEngine by lazy {
-        OpenAiCompatibleTtsEngine(settingsRepository)
-    }
-
-    override val ttsRouter: TtsRouter by lazy {
-        TtsRouter(localTtsEngine, systemTtsEngine, onlineTtsEngine, settingsRepository)
+    override val ttsCoordinator: TtsCoordinator by lazy {
+        TtsCoordinator(context)
     }
 
     override val screenTranslationCoordinator: ScreenTranslationCoordinator by lazy {
@@ -139,6 +142,21 @@ class DefaultAppContainer(
     }
 
     override val voiceTranslationCoordinator: VoiceTranslationCoordinator by lazy {
-        VoiceTranslationCoordinator(asrRouter, translationRouter, ttsRouter, audioCaptureManager)
+        VoiceTranslationCoordinator(asrRouter, translationRouter, ttsCoordinator, audioCaptureManager, settingsRepository, translationHistoryRepository)
+    }
+
+    override fun createTranslationSession(): TranslationSessionScope {
+        return TranslationSessionScope(translationRouter = translationRouter)
+    }
+
+    override fun createVoiceSession(): VoiceSessionScope {
+        return VoiceSessionScope(voiceCoordinator = voiceTranslationCoordinator)
+    }
+
+    override fun createOverlaySession(): OverlaySessionScope {
+        return OverlaySessionScope(
+            ocrRouter = ocrRouter,
+            screenTranslationCoordinator = screenTranslationCoordinator
+        )
     }
 }

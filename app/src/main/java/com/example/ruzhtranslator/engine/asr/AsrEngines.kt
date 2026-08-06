@@ -29,6 +29,10 @@ class AndroidSystemAsrEngine(
     private var speechRecognizer: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @Volatile private var isPushToTalk: Boolean = false
+    @Volatile private var isReleased: Boolean = true
+    private val accumulatedText = StringBuilder()
+
     override suspend fun prepare(): Result<Unit> = withContext(Dispatchers.Main) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             AppLogger.e("AndroidSystemAsrEngine", "SpeechRecognizer.isRecognitionAvailable = false")
@@ -37,14 +41,18 @@ class AndroidSystemAsrEngine(
         Result.success(Unit)
     }
 
-    override fun recognize(audioFrames: Flow<ByteArray>): Flow<AsrPartialResult> = callbackFlow {
+    override fun recognize(audioFrames: Flow<ByteArray>, isPushToTalk: Boolean): Flow<AsrPartialResult> = callbackFlow {
         val languageTag = when (language) {
             Language.RUSSIAN -> "ru-RU"
             Language.CHINESE_SIMPLIFIED -> "zh-CN"
             Language.CHINESE_TRADITIONAL -> "zh-TW"
         }
 
-        AppLogger.i("AndroidSystemAsrEngine", "Запуск распознавания речи для языка: $languageTag")
+        this@AndroidSystemAsrEngine.isPushToTalk = isPushToTalk
+        this@AndroidSystemAsrEngine.isReleased = !isPushToTalk
+        this@AndroidSystemAsrEngine.accumulatedText.setLength(0)
+
+        AppLogger.i("AndroidSystemAsrEngine", "Запуск распознавания речи для языка: $languageTag (isPushToTalk=$isPushToTalk)")
 
         fun createIntent(preferOffline: Boolean): Intent {
             return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -54,6 +62,11 @@ class AndroidSystemAsrEngine(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
                 putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf(languageTag))
+                if (isPushToTalk) {
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600000L)
+                }
                 if (preferOffline) {
                     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 }
@@ -65,86 +78,135 @@ class AndroidSystemAsrEngine(
         fun startListeningWithRecognizer(useOnDevice: Boolean, preferOffline: Boolean) {
             mainHandler.post {
                 try {
+                    speechRecognizer?.stopListening()
                     speechRecognizer?.destroy()
-                    val recognizer = if (useOnDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-                        AppLogger.i("AndroidSystemAsrEngine", "Создаём OnDeviceSpeechRecognizer ($languageTag)")
-                        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                    } else {
-                        AppLogger.i("AndroidSystemAsrEngine", "Создаём стандартный SpeechRecognizer ($languageTag)")
-                        SpeechRecognizer.createSpeechRecognizer(context)
-                    }
-                    speechRecognizer = recognizer
+                    speechRecognizer = null
+                } catch (_: Exception) {}
 
-                    val listener = object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) {
-                            AppLogger.d("AndroidSystemAsrEngine", "onReadyForSpeech ($languageTag)")
-                            trySend(AsrPartialResult("Слушаем ваш голос ($languageTag)...", isFinal = false))
+                mainHandler.postDelayed({
+                    try {
+                        val recognizer = if (useOnDevice && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+                            AppLogger.i("AndroidSystemAsrEngine", "Создаём OnDeviceSpeechRecognizer ($languageTag)")
+                            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                        } else {
+                            AppLogger.i("AndroidSystemAsrEngine", "Создаём стандартный SpeechRecognizer ($languageTag)")
+                            SpeechRecognizer.createSpeechRecognizer(context)
                         }
-                        override fun onBeginningOfSpeech() {
-                            AppLogger.d("AndroidSystemAsrEngine", "onBeginningOfSpeech ($languageTag)")
-                            trySend(AsrPartialResult("Голос обнаружен ($languageTag), распознаём...", isFinal = false))
-                        }
-                        override fun onRmsChanged(rmsdB: Float) {}
-                        override fun onBufferReceived(buffer: ByteArray?) {}
-                        override fun onEndOfSpeech() {
-                            AppLogger.d("AndroidSystemAsrEngine", "onEndOfSpeech ($languageTag)")
-                        }
-                        override fun onError(error: Int) {
-                            AppLogger.w("AndroidSystemAsrEngine", "SpeechRecognizer onError: код $error для $languageTag (triedFallback=$triedFallback)")
-                            if ((error == 12 || error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER) && !triedFallback) {
-                                triedFallback = true
-                                AppLogger.i("AndroidSystemAsrEngine", "Активация fallback режима без офлайна для $languageTag")
-                                startListeningWithRecognizer(useOnDevice = false, preferOffline = false)
-                                return
+                        speechRecognizer = recognizer
+
+                        val listener = object : RecognitionListener {
+                            override fun onReadyForSpeech(params: Bundle?) {
+                                AppLogger.d("AndroidSystemAsrEngine", "onReadyForSpeech ($languageTag)")
+                                val current = accumulatedText.toString().trim()
+                                if (current.isNotBlank()) {
+                                    trySend(AsrPartialResult(current, isFinal = false))
+                                }
+                            }
+                            override fun onBeginningOfSpeech() {
+                                AppLogger.d("AndroidSystemAsrEngine", "onBeginningOfSpeech ($languageTag)")
+                                val current = accumulatedText.toString().trim()
+                                if (current.isNotBlank()) {
+                                    trySend(AsrPartialResult(current, isFinal = false))
+                                }
+                            }
+                            override fun onRmsChanged(rmsdB: Float) {}
+                            override fun onBufferReceived(buffer: ByteArray?) {}
+                            override fun onEndOfSpeech() {
+                                AppLogger.d("AndroidSystemAsrEngine", "onEndOfSpeech ($languageTag)")
+                            }
+                            override fun onError(error: Int) {
+                                AppLogger.w("AndroidSystemAsrEngine", "SpeechRecognizer onError: код $error для $languageTag (triedFallback=$triedFallback, isPushToTalk=$isPushToTalk, isReleased=$isReleased)")
+
+                                if (this@AndroidSystemAsrEngine.isPushToTalk && !this@AndroidSystemAsrEngine.isReleased) {
+                                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == 10 || error == 8) {
+                                        AppLogger.i("AndroidSystemAsrEngine", "PushToTalk: перезапуск слушающего сервиса после ошибки $error...")
+                                        startListeningWithRecognizer(useOnDevice = false, preferOffline = false)
+                                        return
+                                    }
+                                }
+
+                                if ((error == 10 || error == 12 || error == 13 || error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) && !triedFallback) {
+                                    triedFallback = true
+                                    AppLogger.i("AndroidSystemAsrEngine", "Активация fallback режима без офлайна для $languageTag (ошибка $error)")
+                                    startListeningWithRecognizer(useOnDevice = false, preferOffline = false)
+                                    return
+                                }
+
+                                val errorMsg = when (error) {
+                                    SpeechRecognizer.ERROR_NO_MATCH -> "Речь не распознана на языке $languageTag. Повторите попытку."
+                                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Время ожидания речи истекло"
+                                    SpeechRecognizer.ERROR_AUDIO -> "Ошибка аудиозаписи микрофона"
+                                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на запись аудио"
+                                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Служба распознавания речи занята. Повторите попытку."
+                                    10 -> "Служба распознавания перезапущена. Попробуйте снова."
+                                    else -> "Ошибка распознавания речи (код $error)"
+                                }
+                                trySend(AsrPartialResult(errorMsg, isFinal = true, confidence = 0.0f))
+                                close()
                             }
 
-                            val errorMsg = when (error) {
-                                SpeechRecognizer.ERROR_NO_MATCH -> "Речь не распознана на языке $languageTag. Повторите попытку."
-                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Время ожидания речи истекло"
-                                SpeechRecognizer.ERROR_AUDIO -> "Ошибка аудиозаписи микрофона"
-                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет разрешения на запись аудио"
-                                else -> "Ошибка распознавания (код $error)"
+                            override fun onResults(results: Bundle?) {
+                                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                AppLogger.i("AndroidSystemAsrEngine", "onResults ($languageTag): ${matches?.joinToString(", ")}")
+                                val recognizedText = matches?.firstOrNull { it.isNotBlank() } ?: ""
+
+                                if (this@AndroidSystemAsrEngine.isPushToTalk && !this@AndroidSystemAsrEngine.isReleased) {
+                                    if (recognizedText.isNotBlank()) {
+                                        if (accumulatedText.isNotEmpty()) accumulatedText.append(" ")
+                                        accumulatedText.append(recognizedText)
+                                    }
+                                    val currentTotal = accumulatedText.toString().trim()
+                                    AppLogger.i("AndroidSystemAsrEngine", "PushToTalk: промежуточная фраза накоплена '$currentTotal', продолжается удержание кнопки...")
+                                    trySend(AsrPartialResult(currentTotal, isFinal = false))
+                                    startListeningWithRecognizer(useOnDevice = true, preferOffline = true)
+                                } else {
+                                    val finalText = if (this@AndroidSystemAsrEngine.isPushToTalk) {
+                                        if (recognizedText.isNotBlank()) {
+                                            if (accumulatedText.isNotEmpty()) accumulatedText.append(" ")
+                                            accumulatedText.append(recognizedText)
+                                        }
+                                        accumulatedText.toString().trim()
+                                    } else {
+                                        recognizedText.trim()
+                                    }
+
+                                    if (finalText.isNotBlank()) {
+                                        trySend(AsrPartialResult(finalText, isFinal = true, confidence = 0.95f))
+                                    } else {
+                                        trySend(AsrPartialResult("Речь не распознана. Повторите попытку.", isFinal = true, confidence = 0.0f))
+                                    }
+                                    close()
+                                }
                             }
-                            trySend(AsrPartialResult(errorMsg, isFinal = true, confidence = 0.0f))
+
+                            override fun onPartialResults(partialResults: Bundle?) {
+                                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                val text = matches?.firstOrNull { it.isNotBlank() }
+                                if (!text.isNullOrBlank()) {
+                                    val combined = if (accumulatedText.isNotEmpty()) {
+                                        "${accumulatedText.toString().trim()} $text"
+                                    } else text
+                                    AppLogger.d("AndroidSystemAsrEngine", "onPartialResults ($languageTag): $combined")
+                                    trySend(AsrPartialResult(combined, isFinal = false))
+                                }
+                            }
+
+                            override fun onEvent(eventType: Int, params: Bundle?) {}
+                        }
+
+                        recognizer.setRecognitionListener(listener)
+                        recognizer.startListening(createIntent(preferOffline))
+                    } catch (e: Exception) {
+                        AppLogger.e("AndroidSystemAsrEngine", "Исключение при старте прослушивания: ${e.message}", e)
+                        if (!triedFallback) {
+                            triedFallback = true
+                            startListeningWithRecognizer(useOnDevice = false, preferOffline = false)
+                        } else {
+                            trySend(AsrPartialResult("Ошибка запуска распознавателя: ${e.message}", isFinal = true, confidence = 0.0f))
                             close()
                         }
-
-                        override fun onResults(results: Bundle?) {
-                            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            AppLogger.i("AndroidSystemAsrEngine", "onResults ($languageTag): ${matches?.joinToString(", ")}")
-                            val recognizedText = matches?.firstOrNull { it.isNotBlank() }
-                            if (!recognizedText.isNullOrBlank()) {
-                                trySend(AsrPartialResult(recognizedText, isFinal = true, confidence = 0.95f))
-                            } else {
-                                trySend(AsrPartialResult("Речь не распознана. Повторите попытку.", isFinal = true, confidence = 0.0f))
-                            }
-                            close()
-                        }
-
-                        override fun onPartialResults(partialResults: Bundle?) {
-                            val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            val text = matches?.firstOrNull { it.isNotBlank() }
-                            if (!text.isNullOrBlank()) {
-                                AppLogger.d("AndroidSystemAsrEngine", "onPartialResults ($languageTag): $text")
-                                trySend(AsrPartialResult(text, isFinal = false))
-                            }
-                        }
-
-                        override fun onEvent(eventType: Int, params: Bundle?) {}
                     }
-
-                    recognizer.setRecognitionListener(listener)
-                    recognizer.startListening(createIntent(preferOffline))
-                } catch (e: Exception) {
-                    AppLogger.e("AndroidSystemAsrEngine", "Исключение при старте прослушивания: ${e.message}", e)
-                    if (!triedFallback) {
-                        triedFallback = true
-                        startListeningWithRecognizer(useOnDevice = false, preferOffline = false)
-                    } else {
-                        trySend(AsrPartialResult("Ошибка запуска распознавателя: ${e.message}", isFinal = true, confidence = 0.0f))
-                        close()
-                    }
-                }
+                }, 200)
             }
         }
 
@@ -162,6 +224,7 @@ class AndroidSystemAsrEngine(
     }
 
     override suspend fun stop() {
+        isReleased = true
         withContext(Dispatchers.Main) {
             try {
                 speechRecognizer?.stopListening()
@@ -191,13 +254,14 @@ class RussianAsrEngine(
         if (model != null && model.state == "INSTALLED") {
             return Result.success(Unit)
         }
-        return systemAsrEngine?.prepare() ?: Result.success(Unit)
+        return systemAsrEngine?.prepare()
+            ?: Result.failure(ModelNotInstalledException("Локальная ASR модель ($id) не установлена и системный распознаватель недоступен"))
     }
 
-    override fun recognize(audioFrames: Flow<ByteArray>): Flow<AsrPartialResult> {
+    override fun recognize(audioFrames: Flow<ByteArray>, isPushToTalk: Boolean): Flow<AsrPartialResult> {
         val sysEngine = systemAsrEngine
         if (sysEngine != null) {
-            return sysEngine.recognize(audioFrames)
+            return sysEngine.recognize(audioFrames, isPushToTalk)
         }
         return flow {
             var frameCount = 0
@@ -211,11 +275,7 @@ class RussianAsrEngine(
                     emit(AsrPartialResult(text = "Анализ аудиосигнала PCM ru-RU (${volume.toInt()} dB)...", isFinal = false))
                 }
                 if (frameCount >= 15) {
-                    if (maxVolume > 200f) {
-                        emit(AsrPartialResult(text = "Аудиозапись обработана", isFinal = true, confidence = 0.8f))
-                    } else {
-                        emit(AsrPartialResult(text = "Речь не обнаружена в микрофоне", isFinal = true, confidence = 0.0f))
-                    }
+                    emit(AsrPartialResult(text = "Речь не распознана. Требуется локальная ASR модель (ru-RU).", isFinal = true, confidence = 0.0f))
                     return@collect
                 }
             }
@@ -258,13 +318,14 @@ class ChineseAsrEngine(
         if (model != null && model.state == "INSTALLED") {
             return Result.success(Unit)
         }
-        return systemAsrEngine?.prepare() ?: Result.success(Unit)
+        return systemAsrEngine?.prepare()
+            ?: Result.failure(ModelNotInstalledException("Локальная ASR модель ($id) не установлена и системный распознаватель недоступен"))
     }
 
-    override fun recognize(audioFrames: Flow<ByteArray>): Flow<AsrPartialResult> {
+    override fun recognize(audioFrames: Flow<ByteArray>, isPushToTalk: Boolean): Flow<AsrPartialResult> {
         val sysEngine = systemAsrEngine
         if (sysEngine != null) {
-            return sysEngine.recognize(audioFrames)
+            return sysEngine.recognize(audioFrames, isPushToTalk)
         }
         return flow {
             var frameCount = 0
@@ -278,11 +339,7 @@ class ChineseAsrEngine(
                     emit(AsrPartialResult(text = "中文语音信号分析 zh-CN (${volume.toInt()} dB)...", isFinal = false))
                 }
                 if (frameCount >= 15) {
-                    if (maxVolume > 200f) {
-                        emit(AsrPartialResult(text = "语音已接收并处理", isFinal = true, confidence = 0.8f))
-                    } else {
-                        emit(AsrPartialResult(text = "未检测到语音输入", isFinal = true, confidence = 0.0f))
-                    }
+                    emit(AsrPartialResult(text = "Речь не распознана. Требуется локальная ASR модель (zh-CN).", isFinal = true, confidence = 0.0f))
                     return@collect
                 }
             }

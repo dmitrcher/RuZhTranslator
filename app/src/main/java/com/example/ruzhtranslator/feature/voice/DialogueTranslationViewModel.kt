@@ -7,15 +7,23 @@ import com.example.ruzhtranslator.core.model.Language
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-class DialogueTranslationViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class DialogueTranslationViewModel @Inject constructor(
     val coordinator: VoiceTranslationCoordinator
 ) : ViewModel() {
 
     val state: StateFlow<ConversationState> = coordinator.state
     val utterances: StateFlow<List<DialogueUtterance>> = coordinator.utterances
 
-    fun startListening(language: Language) {
-        coordinator.startListening(language)
+    fun startListening(language: Language, isPushToTalk: Boolean = false) {
+        coordinator.startListening(language, isPushToTalk)
+    }
+
+    fun stopAndProcess() {
+        coordinator.stopAndProcess()
     }
 
     fun stop() {

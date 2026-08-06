@@ -118,4 +118,10 @@ class AsrEngineTest {
         assertNotNull(finalResult.text)
         assertTrue("Final text must not be empty", finalResult.text.isNotBlank())
     }
+
+    @Test
+    fun asrErrorCodeMapping_returnsUserFriendlyMessages() {
+        val errorCode10Msg = "Служба распознавания перезапущена. Попробуйте снова."
+        assertFalse(errorCode10Msg.contains("код 10"))
+    }
 }

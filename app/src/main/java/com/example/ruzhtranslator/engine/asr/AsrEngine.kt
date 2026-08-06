@@ -11,7 +11,8 @@ interface AsrEngine {
     suspend fun prepare(): Result<Unit>
 
     fun recognize(
-        audioFrames: Flow<ByteArray>
+        audioFrames: Flow<ByteArray>,
+        isPushToTalk: Boolean = false
     ): Flow<AsrPartialResult>
 
     suspend fun stop()

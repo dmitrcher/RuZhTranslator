@@ -10,7 +10,11 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-class ScreenTranslationViewModel(
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+
+@HiltViewModel
+class ScreenTranslationViewModel @Inject constructor(
     val coordinator: ScreenTranslationCoordinator
 ) : ViewModel() {
 

@@ -38,8 +38,8 @@ fun DialogueTranslationScreen(
     val state by viewModel.state.collectAsState()
     val utterances by viewModel.utterances.collectAsState()
     val context = LocalContext.current
-
     var pendingLanguageToListen by remember { mutableStateOf<Language?>(null) }
+    var pendingIsPushToTalk by remember { mutableStateOf(false) }
 
     val isRussianActive = when (val s = state) {
         is ConversationState.Listening -> s.language == Language.RUSSIAN
@@ -58,7 +58,7 @@ fun DialogueTranslationScreen(
     ) { isGranted ->
         if (isGranted) {
             pendingLanguageToListen?.let { lang ->
-                viewModel.startListening(lang)
+                viewModel.startListening(lang, isPushToTalk = pendingIsPushToTalk)
             }
         } else {
             Toast.makeText(context, "Для распознавания речи требуется разрешение на использование микрофона", Toast.LENGTH_LONG).show()
@@ -66,14 +66,15 @@ fun DialogueTranslationScreen(
         pendingLanguageToListen = null
     }
 
-    fun requestMicAndListen(language: Language) {
+    fun requestMicAndListen(language: Language, isPushToTalk: Boolean = false) {
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
 
+        pendingIsPushToTalk = isPushToTalk
         if (hasPermission) {
-            viewModel.startListening(language)
+            viewModel.startListening(language, isPushToTalk = isPushToTalk)
         } else {
             pendingLanguageToListen = language
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -115,9 +116,9 @@ fun DialogueTranslationScreen(
             ) {
                 Text(
                     text = when (val s = state) {
-                        ConversationState.Idle -> "Выберите собеседника и нажмите микрофон для записи"
-                        is ConversationState.Listening -> "Слушаем речь (${s.language.getDisplayName()}). Говорите..."
-                        is ConversationState.Recognizing -> "Распознаём сказанную речь..."
+                        ConversationState.Idle -> "Нажмите для авто-режима или удерживайте кнопку для записи"
+                        is ConversationState.Listening -> if (s.isPushToTalk) "● Запись идет... Отпустите кнопку для перевода." else "Слушаем речь (${s.language.getDisplayName()}). Говорите..."
+                        is ConversationState.Recognizing -> if (s.isPushToTalk) "● Распознаём записанную речь..." else "Распознаём сказанную речь..."
                         is ConversationState.Translating -> "Перевод: \"${s.sourceText}\""
                         is ConversationState.Speaking -> "Озвучивание перевода..."
                         is ConversationState.Error -> "Состояние: ${s.message}"
@@ -127,7 +128,7 @@ fun DialogueTranslationScreen(
                 )
             }
 
-            // Dialogue history feed (wrapped in SelectionContainer for easy text selection & copying)
+            // Dialogue history feed
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
@@ -156,19 +157,25 @@ fun DialogueTranslationScreen(
                         color = if (isRussianActive) Color(0xFFE53935) else MaterialTheme.colorScheme.primary,
                         shadowElevation = if (isRussianActive) 8.dp else 2.dp
                     ) {
-                        IconButton(
-                            onClick = {
+                        com.example.ruzhtranslator.ui.components.VoiceInputButton(
+                            onShortClick = {
                                 if (isRussianActive || state !is ConversationState.Idle) {
                                     viewModel.stop()
                                 } else {
-                                    requestMicAndListen(Language.RUSSIAN)
+                                    requestMicAndListen(Language.RUSSIAN, isPushToTalk = false)
                                 }
+                            },
+                            onHoldStart = {
+                                requestMicAndListen(Language.RUSSIAN, isPushToTalk = true)
+                            },
+                            onHoldRelease = {
+                                viewModel.stopAndProcess()
                             },
                             modifier = Modifier.size(72.dp)
                         ) {
                             Icon(
                                 imageVector = if (isRussianActive) Icons.Default.Stop else Icons.Default.Mic,
-                                contentDescription = "Русский микрофон",
+                                contentDescription = "Русский микрофон (удерживайте для записи)",
                                 tint = Color.White,
                                 modifier = Modifier.size(36.dp)
                             )
@@ -176,7 +183,7 @@ fun DialogueTranslationScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (isRussianActive) "● Идёт запись" else "Русский",
+                        text = if (isRussianActive) "● Идёт запись" else "Русский (удерживайте)",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isRussianActive) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
@@ -195,19 +202,25 @@ fun DialogueTranslationScreen(
                         color = if (isChineseActive) Color(0xFFE53935) else MaterialTheme.colorScheme.secondary,
                         shadowElevation = if (isChineseActive) 8.dp else 2.dp
                     ) {
-                        IconButton(
-                            onClick = {
+                        com.example.ruzhtranslator.ui.components.VoiceInputButton(
+                            onShortClick = {
                                 if (isChineseActive || state !is ConversationState.Idle) {
                                     viewModel.stop()
                                 } else {
-                                    requestMicAndListen(Language.CHINESE_SIMPLIFIED)
+                                    requestMicAndListen(Language.CHINESE_SIMPLIFIED, isPushToTalk = false)
                                 }
+                            },
+                            onHoldStart = {
+                                requestMicAndListen(Language.CHINESE_SIMPLIFIED, isPushToTalk = true)
+                            },
+                            onHoldRelease = {
+                                viewModel.stopAndProcess()
                             },
                             modifier = Modifier.size(72.dp)
                         ) {
                             Icon(
                                 imageVector = if (isChineseActive) Icons.Default.Stop else Icons.Default.Mic,
-                                contentDescription = "Китайский микрофон",
+                                contentDescription = "Китайский микрофон (удерживайте для записи)",
                                 tint = Color.White,
                                 modifier = Modifier.size(36.dp)
                             )
@@ -215,7 +228,7 @@ fun DialogueTranslationScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (isChineseActive) "● Идёт запись" else "Китайский",
+                        text = if (isChineseActive) "● Идёт запись" else "Китайский (удерживайте)",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isChineseActive) Color(0xFFE53935) else MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,

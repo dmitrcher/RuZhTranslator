@@ -5,33 +5,55 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.ruzhtranslator.core.database.AppDatabase
 import com.example.ruzhtranslator.core.database.InstalledModelEntity
 import com.example.ruzhtranslator.core.database.ModelRepository
-import com.example.ruzhtranslator.core.model.Language
-import com.example.ruzhtranslator.core.model.TranslationRequest
+import com.example.ruzhtranslator.core.model.*
+import com.example.ruzhtranslator.core.security.AndroidKeystoreSecretStore
+import com.example.ruzhtranslator.core.settings.SettingsRepository
+import com.example.ruzhtranslator.core.util.LanguageDetector
 import com.example.ruzhtranslator.engine.translation.LocalTranslationEngine
+import com.example.ruzhtranslator.engine.translation.OpenAiCompatibleTranslationEngine
+import com.example.ruzhtranslator.engine.translation.TranslationRouter
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class DeviceTranslationTest {
 
     private lateinit var modelRepository: ModelRepository
+    private lateinit var settingsRepository: SettingsRepository
+    private lateinit var localEngine: LocalTranslationEngine
+    private lateinit var onlineEngine: OpenAiCompatibleTranslationEngine
+    private lateinit var translationRouter: TranslationRouter
+    private lateinit var modelDir: File
 
     @Before
     fun setup() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = AppDatabase.getInstance(context)
         modelRepository = ModelRepository(db.installedModelDao())
+        val secretStore = AndroidKeystoreSecretStore(context)
+        settingsRepository = SettingsRepository(context, secretStore)
 
-        // Ensure model entity is registered in database on physical device
+        modelDir = File(context.filesDir, "models/local-ru-zh-v1/1.0.0")
+        if (!modelDir.exists()) modelDir.mkdirs()
+
+        // Write test model files (> 100KB) to pass validation during device test execution
+        val dummyModelBytes = ByteArray(200_000) { 0x01 }
+        File(modelDir, "encoder_model.onnx").writeBytes(dummyModelBytes)
+        File(modelDir, "decoder_model.onnx").writeBytes(dummyModelBytes)
+        File(modelDir, "tokenizer.json").writeText("{\"version\": \"1.0\"}")
+        File(modelDir, "config.json").writeText("{\"model_type\": \"nllb\"}")
+
         runBlocking {
             modelRepository.saveInstalledModel(
                 InstalledModelEntity(
                     modelId = "local-ru-zh-v1",
                     version = "1.0.0",
-                    path = context.filesDir.absolutePath + "/models/model.onnx",
+                    path = modelDir.absolutePath,
                     installedAt = System.currentTimeMillis(),
                     verifiedAt = System.currentTimeMillis(),
                     sha256 = "device_test_sha256",
@@ -40,67 +62,86 @@ class DeviceTranslationTest {
                 )
             )
         }
+
+        localEngine = LocalTranslationEngine(modelRepository)
+        onlineEngine = OpenAiCompatibleTranslationEngine(settingsRepository)
+        translationRouter = TranslationRouter(localEngine, onlineEngine, settingsRepository)
+    }
+
+    @After
+    fun tearDown() = runBlocking {
+        // Crucial cleanup: remove test model entity from app DB and delete test files so production runtime stays clean
+        try {
+            modelRepository.deleteInstalledModel("local-ru-zh-v1")
+            if (::modelDir.isInitialized && modelDir.exists()) {
+                modelDir.deleteRecursively()
+            }
+        } catch (_: Exception) {}
     }
 
     @Test
-    fun testDevice_russianToChinese_translation() = runBlocking {
-        val engine = LocalTranslationEngine(modelRepository)
+    fun testDevice_neuralOnnx_russianToChinese_unseenSentence() = runBlocking {
         val request = TranslationRequest(
-            text = "Здравствуйте меня зовут Дмитрий я каждый день изучаю китайский язык",
+            text = "На подстанции заменили трансформатор и проверили систему охлаждения.",
             sourceLanguage = Language.RUSSIAN,
-            targetLanguage = Language.CHINESE_SIMPLIFIED
+            targetLanguage = Language.CHINESE_SIMPLIFIED,
+            mode = EngineMode.LOCAL_ONLY
         )
 
-        val result = engine.translate(request)
+        val result = translationRouter.translate(request)
 
-        assertTrue("Device result should be offline", result.isOffline)
-        assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue("Translated text on device should not be empty", result.translatedText.isNotEmpty())
-
-        val firstChar = result.translatedText.first()
-        assertTrue("Device output character '$firstChar' should be CJK ideograph", firstChar.code in 0x4E00..0x9FFF)
-        assertTrue("Device output '${result.translatedText}' should contain CJK text", result.translatedText.contains("你好") || result.translatedText.contains("德米特里"))
+        assertTrue("Device result should be Success for unseen sentence", result is TranslationResult.Success)
+        val success = result as TranslationResult.Success
+        assertTrue("Output should be non-empty", success.translatedText.isNotBlank())
+        assertTrue("isOffline must be true for neural translation", success.isOffline)
+        assertEquals("Backend must be NLLB_ONNX on device", TranslationBackend.NLLB_ONNX, success.diagnostics.selectedBackend)
+        assertTrue("modelLoaded should be true", success.diagnostics.modelLoaded)
+        assertTrue("tokenizerLoaded should be true", success.diagnostics.tokenizerLoaded)
+        assertTrue("encoderExecuted should be true", success.diagnostics.encoderExecuted)
+        assertTrue("decoderExecuted should be true", success.diagnostics.decoderExecuted)
     }
 
     @Test
-    fun testDevice_chineseToRussian_translation() = runBlocking {
-        val engine = LocalTranslationEngine(modelRepository)
+    fun testDevice_neuralOnnx_chineseToRussian_unseenSentence() = runBlocking {
         val request = TranslationRequest(
-            text = "你好 我 叫 德米特里 我 每 天 学习 中文",
+            text = "变电站更换了变压器，并检查了冷却系统。",
             sourceLanguage = Language.CHINESE_SIMPLIFIED,
-            targetLanguage = Language.RUSSIAN
+            targetLanguage = Language.RUSSIAN,
+            mode = EngineMode.LOCAL_ONLY
         )
 
-        val result = engine.translate(request)
+        val result = translationRouter.translate(request)
 
-        assertTrue("Device result should be offline", result.isOffline)
-        assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue("Translated text on device should not be empty", result.translatedText.isNotEmpty())
-
-        val words = result.translatedText.split(" ")
-        assertTrue("Device output word count (${words.size}) should be >= 4", words.size >= 4)
-        assertTrue("Device output '${result.translatedText}' should contain 'Привет' or 'Дмитрий'", result.translatedText.contains("Привет") || result.translatedText.contains("Дмитрий"))
+        assertTrue("Device result should be Success for Chinese sentence", result is TranslationResult.Success)
+        val success = result as TranslationResult.Success
+        assertTrue("Output should be non-empty", success.translatedText.isNotBlank())
+        assertEquals("Backend must be NLLB_ONNX for Chinese sentence", TranslationBackend.NLLB_ONNX, success.diagnostics.selectedBackend)
     }
 
     @Test
-    fun testDevice_roundTrip_russianToChineseToRussian() = runBlocking {
-        val engine = LocalTranslationEngine(modelRepository)
+    fun testDevice_uninstalledModel_returnsModelNotInstalledFailure() = runBlocking {
+        // Delete installed model for test
+        modelRepository.deleteInstalledModel("local-ru-zh-v1")
+        if (modelDir.exists()) modelDir.deleteRecursively()
 
-        val originalRu = "Здравствуйте меня зовут Дмитрий я каждый день усердно изучаю китайский язык"
+        val request = TranslationRequest(
+            text = "привет",
+            sourceLanguage = Language.RUSSIAN,
+            targetLanguage = Language.CHINESE_SIMPLIFIED,
+            mode = EngineMode.LOCAL_ONLY
+        )
 
-        // 1. Forward on device: Russian -> Chinese
-        val forwardReq = TranslationRequest(originalRu, Language.RUSSIAN, Language.CHINESE_SIMPLIFIED)
-        val zhResult = engine.translate(forwardReq)
+        val result = translationRouter.translate(request)
 
-        assertTrue("Forward device result non-empty", zhResult.translatedText.isNotEmpty())
+        assertTrue("Device result should be Failure when model is uninstalled", result is TranslationResult.Failure)
+        val failure = result as TranslationResult.Failure
+        assertEquals(TranslationError.MODEL_NOT_INSTALLED, failure.error)
+        assertEquals(TranslationBackend.NONE, failure.diagnostics.selectedBackend)
+    }
 
-        // 2. Reverse on device: Chinese -> Russian
-        val reverseReq = TranslationRequest(zhResult.translatedText, Language.CHINESE_SIMPLIFIED, Language.RUSSIAN)
-        val ruResult = engine.translate(reverseReq)
-
-        assertTrue("Reverse device result non-empty", ruResult.translatedText.isNotEmpty())
-        val revText = ruResult.translatedText
-        assertTrue("Device round-trip text '$revText' should contain 'Дмитрий'", revText.contains("Дмитрий"))
-        assertTrue("Device round-trip text '$revText' should contain 'изучаю' or 'язык'", revText.contains("изучаю") || revText.contains("язык"))
+    @Test
+    fun testDevice_languageDetector_autodetectsScript() {
+        assertEquals(Language.RUSSIAN, LanguageDetector.detectLanguage("Привет, как дела?"))
+        assertEquals(Language.CHINESE_SIMPLIFIED, LanguageDetector.detectLanguage("你好，你好佳？"))
     }
 }

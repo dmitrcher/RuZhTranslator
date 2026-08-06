@@ -1,5 +1,6 @@
 package com.example.ruzhtranslator.ui.navigation
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -9,15 +10,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.ruzhtranslator.AppContainer
 import com.example.ruzhtranslator.feature.diagnostics.DiagnosticsScreen
 import com.example.ruzhtranslator.feature.diagnostics.DiagnosticsViewModel
 import com.example.ruzhtranslator.feature.history.HistoryScreen
@@ -48,13 +49,13 @@ val bottomNavItems = listOf(
     Screen.Voice,
     Screen.ScreenCapture,
     Screen.Models,
-    Screen.Settings
+    Screen.Settings,
+    Screen.Diagnostics
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RuZhNavHost(
-    appContainer: AppContainer,
     navController: NavHostController = rememberNavController()
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -63,6 +64,21 @@ fun RuZhNavHost(
     val showBottomBar = bottomNavItems.any { it.route == currentRoute }
 
     Scaffold(
+        topBar = {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 2.dp
+            ) {
+                Text(
+                    text = "Сборка №${com.example.ruzhtranslator.BuildConfig.BUILD_NUMBER} (v${com.example.ruzhtranslator.BuildConfig.VERSION_NAME}) • ${com.example.ruzhtranslator.BuildConfig.BUILD_TIME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
+                )
+            }
+        },
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar {
@@ -100,14 +116,7 @@ fun RuZhNavHost(
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(Screen.Text.route) {
-                val vm: TextTranslationViewModel = viewModel(
-                    factory = TextTranslationViewModel.Factory(
-                        appContainer.translationRouter,
-                        appContainer.settingsRepository,
-                        appContainer.translationHistoryRepository,
-                        appContainer.ttsRouter
-                    )
-                )
+                val vm: TextTranslationViewModel = hiltViewModel()
                 TextTranslationScreen(
                     viewModel = vm,
                     onNavigateToHistory = { navController.navigate(Screen.History.route) }
@@ -115,39 +124,22 @@ fun RuZhNavHost(
             }
 
             composable(Screen.Voice.route) {
-                val vm: DialogueTranslationViewModel = viewModel(
-                    factory = DialogueTranslationViewModel.Factory(
-                        appContainer.voiceTranslationCoordinator
-                    )
-                )
+                val vm: DialogueTranslationViewModel = hiltViewModel()
                 DialogueTranslationScreen(viewModel = vm)
             }
 
             composable(Screen.ScreenCapture.route) {
-                val vm: ScreenTranslationViewModel = viewModel(
-                    factory = ScreenTranslationViewModel.Factory(
-                        appContainer.screenTranslationCoordinator
-                    )
-                )
+                val vm: ScreenTranslationViewModel = hiltViewModel()
                 ScreenTranslationScreen(viewModel = vm)
             }
 
             composable(Screen.Models.route) {
-                val vm: ModelManagerViewModel = viewModel(
-                    factory = ModelManagerViewModel.Factory(
-                        appContainer.modelManager
-                    )
-                )
+                val vm: ModelManagerViewModel = hiltViewModel()
                 ModelManagerScreen(viewModel = vm)
             }
 
             composable(Screen.Settings.route) {
-                val vm: SettingsViewModel = viewModel(
-                    factory = SettingsViewModel.Factory(
-                        appContainer.settingsRepository,
-                        appContainer.onlineTranslationEngine
-                    )
-                )
+                val vm: SettingsViewModel = hiltViewModel()
                 SettingsScreen(
                     viewModel = vm,
                     onNavigateToDiagnostics = { navController.navigate(Screen.Diagnostics.route) }
@@ -155,11 +147,7 @@ fun RuZhNavHost(
             }
 
             composable(Screen.History.route) {
-                val vm: HistoryViewModel = viewModel(
-                    factory = HistoryViewModel.Factory(
-                        appContainer.translationHistoryRepository
-                    )
-                )
+                val vm: HistoryViewModel = hiltViewModel()
                 HistoryScreen(
                     viewModel = vm,
                     onBack = { navController.popBackStack() }
@@ -167,12 +155,7 @@ fun RuZhNavHost(
             }
 
             composable(Screen.Diagnostics.route) {
-                val vm: DiagnosticsViewModel = viewModel(
-                    factory = DiagnosticsViewModel.Factory(
-                        appContainer.localTranslationEngine,
-                        appContainer.onlineTranslationEngine
-                    )
-                )
+                val vm: DiagnosticsViewModel = hiltViewModel()
                 DiagnosticsScreen(
                     viewModel = vm,
                     onBack = { navController.popBackStack() }

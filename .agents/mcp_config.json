@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "codex-isolated": {
+      "command": "/Users/dmitrijcerednicenko/.npm-global/bin/codex",
+      "args": [
+        "mcp-server"
+      ],
+      "env": {
+        "CODEX_HOME": "/Users/dmitrijcerednicenko/.codex"
+      },
+      "cwd": "/Users/dmitrijcerednicenko/Documents/antigravityide/RuZhTranslator"
+    }
+  }
+}

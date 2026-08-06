@@ -13,12 +13,32 @@
     "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
     "runtime": "onnxruntime",
     "enabled": true,
-    "comment": "Офлайн-модель прямого нейросетевого перевода Русский ↔ Упрощённый китайский",
+    "comment": "Офлайн-модель прямого нейросетевого перевода Русский ↔ Упрощённый китайский (Encoder, Decoder, Tokenizer, Config)",
     "files": [
       {
-        "relativePath": "model.onnx",
+        "relativePath": "encoder_model.onnx",
         "sha256": "",
-        "sizeBytes": 312000000
+        "sizeBytes": 156000000
+      },
+      {
+        "relativePath": "decoder_model.onnx",
+        "sha256": "",
+        "sizeBytes": 156000000
+      },
+      {
+        "relativePath": "tokenizer.json",
+        "sha256": "",
+        "sizeBytes": 1000000
+      },
+      {
+        "relativePath": "config.json",
+        "sha256": "",
+        "sizeBytes": 10000
+      },
+      {
+        "relativePath": "tokens.txt",
+        "sha256": "",
+        "sizeBytes": 5000
       }
     ]
   },
@@ -36,12 +56,22 @@
     "licenseUrl": "https://opensource.org/licenses/MIT",
     "runtime": "sherpa-onnx",
     "enabled": true,
-    "comment": "Офлайн-модель распознавания русской речи (Whisper-tiny ONNX)",
+    "comment": "Офлайн-модель распознавания русской речи (Whisper-tiny ONNX: Encoder, Decoder, Tokens)",
     "files": [
       {
-        "relativePath": "encoder.onnx",
+        "relativePath": "tiny-encoder.onnx",
         "sha256": "",
-        "sizeBytes": 39000000
+        "sizeBytes": 20000000
+      },
+      {
+        "relativePath": "tiny-decoder.onnx",
+        "sha256": "",
+        "sizeBytes": 19000000
+      },
+      {
+        "relativePath": "tokens.txt",
+        "sha256": "",
+        "sizeBytes": 100000
       }
     ]
   },
@@ -59,12 +89,27 @@
     "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
     "runtime": "sherpa-onnx",
     "enabled": true,
-    "comment": "Офлайн-модель распознавания китайской речи (Zipformer ONNX)",
+    "comment": "Офлайн-модель распознавания китайской речи (Zipformer ONNX: Encoder, Decoder, Joiner, Tokens)",
     "files": [
       {
-        "relativePath": "encoder.onnx",
+        "relativePath": "encoder-epoch-99-avg-1.onnx",
         "sha256": "",
-        "sizeBytes": 56000000
+        "sizeBytes": 30000000
+      },
+      {
+        "relativePath": "decoder-epoch-99-avg-1.onnx",
+        "sha256": "",
+        "sizeBytes": 15000000
+      },
+      {
+        "relativePath": "joiner-epoch-99-avg-1.onnx",
+        "sha256": "",
+        "sizeBytes": 11000000
+      },
+      {
+        "relativePath": "tokens.txt",
+        "sha256": "",
+        "sizeBytes": 100000
       }
     ]
   },
@@ -82,12 +127,22 @@
     "licenseUrl": "https://opensource.org/licenses/MIT",
     "runtime": "piper-onnx",
     "enabled": true,
-    "comment": "Офлайн-модель нейросетевого синтеза русской речи (Piper ONNX)",
+    "comment": "Офлайн-модель нейросетевого синтеза русской речи (Piper ONNX: Model, Config, Tokens)",
     "files": [
       {
-        "relativePath": "model.onnx",
+        "relativePath": "ru_RU-denis-medium.onnx",
         "sha256": "",
         "sizeBytes": 62914560
+      },
+      {
+        "relativePath": "ru_RU-denis-medium.onnx.json",
+        "sha256": "",
+        "sizeBytes": 10000
+      },
+      {
+        "relativePath": "tokens.txt",
+        "sha256": "",
+        "sizeBytes": 5000
       }
     ]
   },
@@ -105,12 +160,22 @@
     "licenseUrl": "https://opensource.org/licenses/MIT",
     "runtime": "sherpa-onnx",
     "enabled": true,
-    "comment": "Офлайн-модель нейросетевого синтеза китайской речи (VITS/Melo ONNX)",
+    "comment": "Офлайн-модель нейросетевого синтеза китайской речи (VITS/Melo ONNX: Model, Lexicon, Tokens)",
     "files": [
       {
         "relativePath": "model.onnx",
         "sha256": "",
         "sizeBytes": 73400320
+      },
+      {
+        "relativePath": "lexicon.txt",
+        "sha256": "",
+        "sizeBytes": 200000
+      },
+      {
+        "relativePath": "tokens.txt",
+        "sha256": "",
+        "sizeBytes": 5000
       }
     ]
   }

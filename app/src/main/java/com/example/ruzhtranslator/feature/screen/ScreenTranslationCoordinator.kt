@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 data class ScreenTranslationState(
     val isCapturing: Boolean = false,
@@ -40,6 +41,7 @@ class ScreenTranslationCoordinator(
 
     private var screenshotter: Screenshotter? = null
     private var overlayController: OverlayController? = null
+    private val requestIdCounter = AtomicLong(0)
 
     // Pipeline components
     private val ocrPostProcessor = OcrPostProcessor()
@@ -67,11 +69,15 @@ class ScreenTranslationCoordinator(
             return
         }
 
+        val requestId = requestIdCounter.incrementAndGet()
         _state.value = _state.value.copy(isProcessing = true, errorMessage = null)
+
         try {
             val frame = shotter.capture()
             if (frame == null) {
-                _state.value = _state.value.copy(isProcessing = false, errorMessage = "Не удалось захватить кадр экрана. Попробуйте еще раз.")
+                if (requestId == requestIdCounter.get()) {
+                    _state.value = _state.value.copy(isProcessing = false, errorMessage = "Не удалось захватить кадр экрана. Попробуйте еще раз.")
+                }
                 return
             }
 
@@ -92,6 +98,7 @@ class ScreenTranslationCoordinator(
 
             // 1. Raw OCR line extraction
             val rawLines = ocrRouter.recognizeLines(bitmap, sourceLang)
+            if (requestId != requestIdCounter.get()) return // Discard stale request
 
             // 2. OCR Post-processing (Line splitting, direction detection, deduplication, reading order)
             val processedLines = ocrPostProcessor.process(rawLines)
@@ -101,6 +108,7 @@ class ScreenTranslationCoordinator(
 
             // 4. Batch translation with region ID tracking and caching
             val translatedRegions = translationBatcher.translateBatch(semanticRegions, sourceLang, targetLang)
+            if (requestId != requestIdCounter.get()) return // Discard stale request
 
             // 5. Layout engine (Exact, Adaptive, Expanded, Callout Card, Subtitle cascade)
             val unTrackedRenderRegions = translatedRegions.map { translatedRegion ->
@@ -135,6 +143,8 @@ class ScreenTranslationCoordinator(
                 )
             }
 
+            if (requestId != requestIdCounter.get()) return // Final check before UI update
+
             _state.value = ScreenTranslationState(
                 isCapturing = true,
                 isProcessing = false,
@@ -148,11 +158,14 @@ class ScreenTranslationCoordinator(
 
         } catch (e: Exception) {
             if (e is CancellationException) return
-            _state.value = _state.value.copy(isProcessing = false, errorMessage = e.message)
+            if (requestId == requestIdCounter.get()) {
+                _state.value = _state.value.copy(isProcessing = false, errorMessage = e.message)
+            }
         }
     }
 
     fun clearOverlay() {
+        requestIdCounter.incrementAndGet()
         textRegionTracker.clear()
         translationBatcher.clearCache()
         overlayController?.clearOverlay()

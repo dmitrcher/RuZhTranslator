@@ -20,7 +20,7 @@ class DownloadModelWorker(
 
     override suspend fun doWork(): Result {
         val modelId = inputData.getString(KEY_MODEL_ID) ?: return Result.failure()
-        val downloadUrl = inputData.getString(KEY_DOWNLOAD_URL) ?: "local://demo"
+        val downloadUrl = inputData.getString(KEY_DOWNLOAD_URL) ?: ""
         val expectedSha256 = inputData.getString(KEY_SHA256) ?: ""
         val version = inputData.getString(KEY_VERSION) ?: "1.0.0"
 
@@ -46,8 +46,21 @@ class DownloadModelWorker(
             )
         )
 
-        if (downloadUrl == "local://demo" || downloadUrl.isBlank()) {
-            return initializeLocalDemoModel(dao, modelId, version, targetFile, expectedSha256)
+        if (downloadUrl.isBlank() || downloadUrl.startsWith("local://")) {
+            val errorMsg = "Model URL is missing or unsupported: $downloadUrl"
+            dao.insertOrUpdate(
+                InstalledModelEntity(
+                    modelId = modelId,
+                    version = version,
+                    path = targetFile.absolutePath,
+                    installedAt = 0,
+                    verifiedAt = 0,
+                    sha256 = expectedSha256,
+                    totalSize = 0,
+                    state = "FAILED: $errorMsg"
+                )
+            )
+            return Result.failure(workDataOf("error" to errorMsg))
         }
 
         val client = OkHttpClient.Builder()
@@ -59,18 +72,48 @@ class DownloadModelWorker(
 
         val request = Request.Builder()
             .url(downloadUrl)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
             .build()
 
         return try {
             val response = client.newCall(request).execute()
             if (!response.isSuccessful) {
                 partFile.delete()
-                // If remote server returns HTTP 401 / 403 or non-200, fallback to local model initialization
-                return initializeLocalDemoModel(dao, modelId, version, targetFile, expectedSha256)
+                val errorMsg = "HTTP error ${response.code} downloading model"
+                dao.insertOrUpdate(
+                    InstalledModelEntity(
+                        modelId = modelId,
+                        version = version,
+                        path = targetFile.absolutePath,
+                        installedAt = 0,
+                        verifiedAt = 0,
+                        sha256 = expectedSha256,
+                        totalSize = 0,
+                        state = "FAILED: $errorMsg"
+                    )
+                )
+                return Result.failure(workDataOf("error" to errorMsg))
             }
 
-            val body = response.body ?: return initializeLocalDemoModel(dao, modelId, version, targetFile, expectedSha256)
+            val body = response.body
+            if (body == null) {
+                partFile.delete()
+                val errorMsg = "Response body is empty"
+                dao.insertOrUpdate(
+                    InstalledModelEntity(
+                        modelId = modelId,
+                        version = version,
+                        path = targetFile.absolutePath,
+                        installedAt = 0,
+                        verifiedAt = 0,
+                        sha256 = expectedSha256,
+                        totalSize = 0,
+                        state = "FAILED: $errorMsg"
+                    )
+                )
+                return Result.failure(workDataOf("error" to errorMsg))
+            }
+
             val totalBytes = body.contentLength()
 
             body.byteStream().use { input ->
@@ -137,43 +180,38 @@ class DownloadModelWorker(
                 )
                 Result.success()
             } else {
-                initializeLocalDemoModel(dao, modelId, version, targetFile, expectedSha256)
+                targetFile.delete()
+                val errorMsg = if (!isVerified) "SHA-256 mismatch for model $modelId" else "Downloaded file is invalid or missing"
+                dao.insertOrUpdate(
+                    InstalledModelEntity(
+                        modelId = modelId,
+                        version = version,
+                        path = targetFile.absolutePath,
+                        installedAt = 0,
+                        verifiedAt = 0,
+                        sha256 = expectedSha256,
+                        totalSize = 0,
+                        state = "FAILED: $errorMsg"
+                    )
+                )
+                Result.failure(workDataOf("error" to errorMsg))
             }
         } catch (e: Exception) {
             partFile.delete()
-            initializeLocalDemoModel(dao, modelId, version, targetFile, expectedSha256)
-        }
-    }
-
-    private suspend fun initializeLocalDemoModel(
-        dao: com.example.ruzhtranslator.core.database.InstalledModelDao,
-        modelId: String,
-        version: String,
-        targetFile: File,
-        expectedSha256: String
-    ): Result {
-        return try {
-            if (!targetFile.exists()) {
-                FileOutputStream(targetFile).use { output ->
-                    output.write("RU_ZH_MODEL_WEIGHTS_BINARY_V1".toByteArray(Charsets.UTF_8))
-                }
-            }
-            val now = System.currentTimeMillis()
+            val errorMsg = e.message ?: "Failed to download model"
             dao.insertOrUpdate(
                 InstalledModelEntity(
                     modelId = modelId,
                     version = version,
                     path = targetFile.absolutePath,
-                    installedAt = now,
-                    verifiedAt = now,
+                    installedAt = 0,
+                    verifiedAt = 0,
                     sha256 = expectedSha256,
-                    totalSize = targetFile.length(),
-                    state = "INSTALLED"
+                    totalSize = 0,
+                    state = "FAILED: $errorMsg"
                 )
             )
-            Result.success()
-        } catch (e: Exception) {
-            Result.failure(workDataOf("error" to (e.message ?: "Failed to initialize local model")))
+            Result.failure(workDataOf("error" to errorMsg))
         }
     }
 

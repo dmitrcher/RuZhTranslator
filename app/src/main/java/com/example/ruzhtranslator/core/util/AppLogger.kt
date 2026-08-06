@@ -29,27 +29,27 @@ object AppLogger {
 
     fun d(tag: String, message: String) {
         val formatted = formatLog("DEBUG", tag, message)
-        Log.d(tag, message)
+        try { Log.d(tag, message) } catch (_: Throwable) { println(formatted) }
         appendToFileAndState(formatted)
     }
 
     fun i(tag: String, message: String) {
         val formatted = formatLog("INFO", tag, message)
-        Log.i(tag, message)
+        try { Log.i(tag, message) } catch (_: Throwable) { println(formatted) }
         appendToFileAndState(formatted)
     }
 
     fun w(tag: String, message: String, throwable: Throwable? = null) {
         val msgWithCause = if (throwable != null) "$message | Cause: ${throwable.message}" else message
         val formatted = formatLog("WARN", tag, msgWithCause)
-        Log.w(tag, msgWithCause, throwable)
+        try { Log.w(tag, msgWithCause, throwable) } catch (_: Throwable) { println(formatted) }
         appendToFileAndState(formatted)
     }
 
     fun e(tag: String, message: String, throwable: Throwable? = null) {
         val msgWithCause = if (throwable != null) "$message | Exception: ${throwable.stackTraceToString()}" else message
         val formatted = formatLog("ERROR", tag, msgWithCause)
-        Log.e(TAG, "[$tag] $msgWithCause", throwable)
+        try { Log.e(TAG, "[$tag] $msgWithCause", throwable) } catch (_: Throwable) { println(formatted) }
         appendToFileAndState(formatted)
     }
 

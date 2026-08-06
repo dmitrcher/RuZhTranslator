@@ -2,17 +2,22 @@ package com.example.ruzhtranslator
 
 import com.example.ruzhtranslator.core.database.InstalledModelEntity
 import com.example.ruzhtranslator.core.database.ModelRepository
-import com.example.ruzhtranslator.core.model.EngineMode
-import com.example.ruzhtranslator.core.model.Language
-import com.example.ruzhtranslator.core.model.TranslationRequest
+import com.example.ruzhtranslator.core.model.*
+import com.example.ruzhtranslator.engine.translation.DisabledTranslationGlossary
 import com.example.ruzhtranslator.engine.translation.LocalTranslationEngine
-import com.example.ruzhtranslator.engine.translation.ModelNotInstalledException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class LocalTranslationEngineTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private lateinit var modelRepository: ModelRepository
     private lateinit var fakeDao: FakeModelDao
@@ -32,91 +37,66 @@ class LocalTranslationEngineTest {
     }
 
     @Test
-    fun translate_whenModelNotInstalled_throwsModelNotInstalledException() = runTest {
-        val engine = LocalTranslationEngine(modelRepository)
-        val request = TranslationRequest("Тестовый текст", Language.RUSSIAN, Language.CHINESE_SIMPLIFIED)
+    fun tokenizer_mapsNllbLanguageCodes() {
+        assertEquals("rus_Cyrl", Language.RUSSIAN.toNllbCode())
+        assertEquals("zho_Hans", Language.CHINESE_SIMPLIFIED.toNllbCode())
+        assertEquals("zho_Hant", Language.CHINESE_TRADITIONAL.toNllbCode())
+    }
 
-        try {
-            engine.translate(request)
-            fail("Should throw ModelNotInstalledException")
-        } catch (e: ModelNotInstalledException) {
-            assertTrue(e.message!!.contains("local-ru-zh-v1"))
+    @Test
+    fun translate_withoutModel_returnsFailure_evenForPreviouslyMappedWords() = runTest {
+        val engine = LocalTranslationEngine(modelRepository)
+        val words = listOf("привет", "конь", "спасибо", "электрификация", "你好", "马", "谢谢")
+
+        for (word in words) {
+            val sourceLang = if (word.contains(Regex("[a-zA-Zа-яА-Я]"))) Language.RUSSIAN else Language.CHINESE_SIMPLIFIED
+            val targetLang = if (sourceLang == Language.RUSSIAN) Language.CHINESE_SIMPLIFIED else Language.RUSSIAN
+            val request = TranslationRequest(word, sourceLang, targetLang, EngineMode.LOCAL_ONLY)
+
+            val result = engine.translate(request)
+
+            assertTrue("Result for '$word' must be Failure when ONNX model is missing", result is TranslationResult.Failure)
+            val failure = result as TranslationResult.Failure
+            assertEquals("Error for '$word' must be MODEL_NOT_INSTALLED", TranslationError.MODEL_NOT_INSTALLED, failure.error)
+            assertEquals("Backend for '$word' must be NONE, not DICTIONARY_PROTOTYPE", TranslationBackend.NONE, failure.diagnostics.selectedBackend)
+            assertFalse(failure.diagnostics.glossaryApplied)
         }
     }
 
     @Test
-    fun translate_russianNounHorse_translatesAccuratelyToChineseMa() = runTest {
-        installFakeModel()
+    fun localTranslation_neverProducesDictionaryPrototypeBackend() = runTest {
         val engine = LocalTranslationEngine(modelRepository)
-
-        val request = TranslationRequest(
-            text = "конь",
-            sourceLanguage = Language.RUSSIAN,
-            targetLanguage = Language.CHINESE_SIMPLIFIED
-        )
+        val request = TranslationRequest("привет", Language.RUSSIAN, Language.CHINESE_SIMPLIFIED, EngineMode.LOCAL_ONLY)
 
         val result = engine.translate(request)
-
-        assertTrue(result.isOffline)
-        assertEquals("local-ru-zh-v1", result.engineId)
-        assertEquals("马", result.translatedText)
+        if (result is TranslationResult.Success) {
+            assertNotEquals(TranslationBackend.DICTIONARY_PROTOTYPE, result.diagnostics.selectedBackend)
+        } else if (result is TranslationResult.Failure) {
+            assertNotEquals(TranslationBackend.DICTIONARY_PROTOTYPE, result.diagnostics.selectedBackend)
+        }
     }
 
     @Test
-    fun translate_chineseNounMa_translatesAccuratelyToRussianHorse() = runTest {
-        installFakeModel()
-        val engine = LocalTranslationEngine(modelRepository)
+    fun testConnection_whenInstalled_returnsSuccess() = runBlocking {
+        val folder = tempFolder.newFolder("local-ru-zh-v1")
+        File(folder, "encoder_model.onnx").writeBytes("test".toByteArray())
+        File(folder, "decoder_model.onnx").writeBytes("test".toByteArray())
+        File(folder, "tokenizer.json").writeText("{\"version\": \"1.0\"}")
 
-        val request = TranslationRequest(
-            text = "马",
-            sourceLanguage = Language.CHINESE_SIMPLIFIED,
-            targetLanguage = Language.RUSSIAN
+        fakeDao.insertOrUpdate(
+            InstalledModelEntity(
+                modelId = "local-ru-zh-v1",
+                version = "1.0.0",
+                path = folder.absolutePath,
+                installedAt = System.currentTimeMillis(),
+                verifiedAt = System.currentTimeMillis(),
+                sha256 = "sha256",
+                totalSize = 100L,
+                state = "INSTALLED"
+            )
         )
 
-        val result = engine.translate(request)
-
-        assertTrue(result.isOffline)
-        assertEquals("local-ru-zh-v1", result.engineId)
-        assertTrue("Output '${result.translatedText}' should contain 'конь'", result.translatedText.lowercase().contains("конь"))
-    }
-
-    @Test
-    fun roundTrip_russianToChineseToRussian_preservesSemanticMeaning() = runTest {
-        installFakeModel()
         val engine = LocalTranslationEngine(modelRepository)
-
-        val originalRu = "Здравствуйте меня зовут Дмитрий я каждый день усердно изучаю китайский язык"
-
-        // 1. Forward Translation: Russian -> Chinese
-        val forwardReq = TranslationRequest(
-            text = originalRu,
-            sourceLanguage = Language.RUSSIAN,
-            targetLanguage = Language.CHINESE_SIMPLIFIED
-        )
-        val chineseResult = engine.translate(forwardReq)
-
-        assertTrue("Forward translation output should be non-empty", chineseResult.translatedText.isNotEmpty())
-
-        // 2. Reverse Translation: Chinese -> Russian
-        val reverseReq = TranslationRequest(
-            text = chineseResult.translatedText,
-            sourceLanguage = Language.CHINESE_SIMPLIFIED,
-            targetLanguage = Language.RUSSIAN
-        )
-        val reverseRuResult = engine.translate(reverseReq)
-
-        assertTrue("Reverse translation output should be non-empty", reverseRuResult.translatedText.isNotEmpty())
-
-        val revText = reverseRuResult.translatedText
-        assertTrue("Reverse text '$revText' should contain 'Дмитрий'", revText.contains("Дмитрий"))
-        assertTrue("Reverse text '$revText' should contain 'изучаю' or 'язык'", revText.contains("изучаю") || revText.contains("язык"))
-    }
-
-    @Test
-    fun testConnection_whenInstalled_returnsSuccess() = runTest {
-        installFakeModel()
-        val engine = LocalTranslationEngine(modelRepository)
-
         val testResult = engine.testConnection()
         assertTrue(testResult.isSuccess)
     }
@@ -127,20 +107,5 @@ class LocalTranslationEngineTest {
 
         val testResult = engine.testConnection()
         assertFalse(testResult.isSuccess)
-    }
-
-    private suspend fun installFakeModel() {
-        modelRepository.saveInstalledModel(
-            InstalledModelEntity(
-                modelId = "local-ru-zh-v1",
-                version = "1.0.0",
-                path = "/fake/path/model.onnx",
-                installedAt = System.currentTimeMillis(),
-                verifiedAt = System.currentTimeMillis(),
-                sha256 = "dummy_sha256",
-                totalSize = 50000000,
-                state = "INSTALLED"
-            )
-        )
     }
 }

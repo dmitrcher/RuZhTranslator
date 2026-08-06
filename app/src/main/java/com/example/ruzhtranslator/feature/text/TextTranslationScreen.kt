@@ -1,14 +1,19 @@
 package com.example.ruzhtranslator.feature.text
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.ruzhtranslator.BuildConfig
 import com.example.ruzhtranslator.R
 import com.example.ruzhtranslator.core.model.Language
 
@@ -29,6 +36,33 @@ fun TextTranslationScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    var showDebugTelemetry by remember { mutableStateOf(false) }
+
+    var pendingIsPushToTalk by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            viewModel.startListening(isPushToTalk = pendingIsPushToTalk)
+        } else {
+            Toast.makeText(context, "Для распознавания речи требуется разрешение на использование микрофона", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun requestMicAndListen(isPushToTalk: Boolean = false) {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
+        pendingIsPushToTalk = isPushToTalk
+        if (hasPermission) {
+            viewModel.startListening(isPushToTalk = isPushToTalk)
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -81,11 +115,43 @@ fun TextTranslationScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp),
-                placeholder = { Text("Введите текст для перевода...") },
+                placeholder = {
+                    val label = when {
+                        state.isPushToTalk -> "● Запись идет (удерживайте микрофон)... Отпустите для перевода"
+                        state.isListening -> "Слушаем ваш голос (${state.sourceLanguage.getDisplayName()})..."
+                        state.isRecognizing -> "Распознаём сказанную речь..."
+                        else -> "Введите текст или удерживайте микрофон для записи..."
+                    }
+                    Text(label)
+                },
                 trailingIcon = {
-                    if (state.sourceText.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.clearText() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Очистить")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (state.isListening || state.isRecognizing) {
+                            IconButton(onClick = { viewModel.stopListening() }) {
+                                Icon(
+                                    imageVector = Icons.Default.Stop,
+                                    contentDescription = "Остановить запись",
+                                    tint = Color(0xFFE53935)
+                                )
+                            }
+                        } else {
+                            com.example.ruzhtranslator.ui.components.VoiceInputButton(
+                                onShortClick = { requestMicAndListen(isPushToTalk = false) },
+                                onHoldStart = { requestMicAndListen(isPushToTalk = true) },
+                                onHoldRelease = { viewModel.stopListeningAndProcess() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = "Голосовой ввод (удерживайте для записи, нажмите для авто-режима)",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        if (state.sourceText.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.clearText() }) {
+                                Icon(Icons.Default.Close, contentDescription = "Очистить")
+                            }
                         }
                     }
                 },
@@ -135,33 +201,81 @@ fun TextTranslationScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    SelectionContainer {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (state.isOffline) "⚡ Локальный перевод" else "🌐 Онлайн перевод",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { viewModel.speakTranslation() }) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = "Озвучить перевод",
+                                            tint = if (state.isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clip = ClipData.newPlainText("Translation", state.translatedText)
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, "Скопировано", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "Копировать")
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (state.isOffline) "⚡ Локальный перевод" else "🌐 Онлайн перевод",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                text = state.translatedText,
+                                style = MaterialTheme.typography.bodyLarge
                             )
-                            Row {
-                                IconButton(onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("Translation", state.translatedText)
-                                    clipboard.setPrimaryClip(clip)
-                                    Toast.makeText(context, "Скопировано", Toast.LENGTH_SHORT).show()
-                                }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Копировать")
+
+                            // Debug Telemetry card (shown for Debug builds)
+                            if (BuildConfig.DEBUG && state.diagnostics != null) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                TextButton(
+                                    onClick = { showDebugTelemetry = !showDebugTelemetry },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("📊 Диагностика перевода", style = MaterialTheme.typography.labelMedium)
+                                        Icon(
+                                            imageVector = if (showDebugTelemetry) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = null
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = showDebugTelemetry) {
+                                    state.diagnostics?.let { diag ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text("Движок: ${diag.selectedBackend}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Модель: ${diag.modelId ?: "н/д"}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Языковая пара: ${diag.sourceLanguageCode} -> ${diag.targetLanguageCode}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Модель загружена: ${if (diag.modelLoaded) "Да" else "Нет"}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Глоссарий использован: ${if (diag.glossaryApplied) "Да (${diag.glossaryEntriesApplied.joinToString()})" else "Нет"}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Облачный Fallback: ${if (diag.fallbackUsed) "Да (${diag.fallbackFrom} -> ${diag.fallbackTo})" else "Нет"}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Время выполнения: ${diag.latencyMs} мс", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = state.translatedText,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
                     }
                 }
             }

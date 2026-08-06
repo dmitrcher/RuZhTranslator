@@ -61,20 +61,28 @@ class BackgroundColorSampler {
 
 class TextContrastResolver {
 
-    fun calculateContrastingTextColor(backgroundColor: Int): Int {
-        if (backgroundColor == Color.TRANSPARENT) return Color.parseColor("#FFD700") // Yellow default for transparent
+    // Gold/Yellow constant — avoids Color.parseColor() which requires Android runtime
+    private val colorGold: Int = 0xFFFFD700.toInt()
+    // Black constant — avoids Color.BLACK which requires Android runtime
+    private val colorBlack: Int = 0xFF000000.toInt()
+    // Transparent constant — avoids Color.TRANSPARENT which requires Android runtime
+    private val colorTransparent: Int = 0x00000000
 
-        val r = Color.red(backgroundColor) / 255f
-        val g = Color.green(backgroundColor) / 255f
-        val b = Color.blue(backgroundColor) / 255f
+    fun calculateContrastingTextColor(backgroundColor: Int): Int {
+        if (backgroundColor == colorTransparent) return colorGold // Yellow default for transparent
+
+        // Bit-mask extraction: no Android framework dependency
+        val r = ((backgroundColor shr 16) and 0xFF) / 255f
+        val g = ((backgroundColor shr 8) and 0xFF) / 255f
+        val b = (backgroundColor and 0xFF) / 255f
 
         // W3C perceived luminance formula
         val luminance = 0.2126f * r + 0.7152f * g + 0.0722f * b
 
         return if (luminance > 0.5f) {
-            Color.BLACK
+            colorBlack
         } else {
-            Color.parseColor("#FFD700") // Bright Gold/Yellow
+            colorGold // Bright Gold/Yellow
         }
     }
 }

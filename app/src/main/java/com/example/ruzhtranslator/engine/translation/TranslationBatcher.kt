@@ -2,6 +2,7 @@ package com.example.ruzhtranslator.engine.translation
 
 import com.example.ruzhtranslator.core.model.Language
 import com.example.ruzhtranslator.core.model.TranslationRequest
+import com.example.ruzhtranslator.core.model.TranslationResult
 import com.example.ruzhtranslator.engine.ocr.pipeline.SemanticTextRegion
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -67,13 +68,14 @@ class TranslationBatcher(
             val req = TranslationRequest(text, sourceLang, targetLang)
             val res = translationRouter.translate(req)
             val cleanTranslated = res.translatedText.trim()
+            val finalText = if (res is TranslationResult.Failure && cleanTranslated.isEmpty()) text else cleanTranslated
 
-            cache[cacheKey] = cleanTranslated
+            cache[cacheKey] = finalText
 
             TranslatedRegion(
                 regionId = region.id,
                 sourceRegion = region,
-                translatedText = cleanTranslated,
+                translatedText = finalText,
                 translationEngineId = res.engineId,
                 fromCache = false,
                 latencyMs = System.currentTimeMillis() - startTime
